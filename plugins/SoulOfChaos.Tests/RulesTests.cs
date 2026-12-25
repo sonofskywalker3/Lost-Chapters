@@ -65,6 +65,17 @@ public class RulesTests
         Assert.Equal(expected, Rules.WithSoma(charges, own, addedMaxMp));
     }
 
+    [Theory]
+    [InlineData(0, new int[0], true)]
+    [InlineData(20, new[] { 4 }, true)]   // fallen
+    [InlineData(20, new[] { 8, 10 }, true)] // blind and stone
+    [InlineData(20, new[] { 8 }, false)]  // blind only
+    [InlineData(1, new int[0], false)]
+    public void TheFallenAndTheStonedArePassedBy(int hp, int[] conditions, bool expected)
+    {
+        Assert.Equal(expected, Rules.OutOfAction(hp, conditions));
+    }
+
     [Fact]
     public void TheSagesLineTakesRightThenLeft()
     {

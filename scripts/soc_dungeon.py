@@ -40,6 +40,7 @@ import soc_inns
 import soc_inputs
 import soc_kaipo
 import soc_lampglow
+import soc_languages_words as words
 import soc_layout
 import soc_monsters
 import soc_moods
@@ -231,9 +232,10 @@ LOCK_SET = "ev_soc_lock"
 BLOCK = "block"
 
 
-def floor_key(floor: int) -> str:
-    """The text key of a floor's title, "B<n>" as Dawn of Souls numbers them."""
-    return f"MSG_MAP_NAME_SOC_B{floor:02d}"
+def floor_key(floor: int, safe: bool = False) -> str:
+    """The text key of a floor's title, "B<n>" as Dawn of Souls numbers them, or of the title
+    marked safe (the plugin's VisitLogic.FloorNameKey picks one)."""
+    return f"MSG_MAP_NAME_SOC_B{floor:02d}{'_SAFE' if safe else ''}"
 
 
 def map_floor_key(map_id: int) -> str:
@@ -730,6 +732,7 @@ def ways_out(p: Planned, the_plan: Plan) -> list[soc_floor.Door]:
     """The GBA map's exits and stairs as PR doors (map id, arrival point)."""
     doors: list[soc_floor.Door] = []
     for e in p.gba["exits"]:
+        falls = False
         if e["to_map"] == WORLD_GBA_MAP:
             target = (WORLD_MAP_ID, p.dungeon.world_point)
         else:
@@ -738,10 +741,12 @@ def ways_out(p: Planned, the_plan: Plan) -> list[soc_floor.Door]:
                 continue
             cell = (e["to_x"], e["to_y"])
             point = dest.point(cell)
-            if dest is p and cell in start_cells(p.gba):
+            falls = dest is p and cell in start_cells(p.gba)
+            if falls:
                 point = FALL_POINT
             target = (pr_map_id(dest.gba_id), point)
-        doors.append(soc_floor.Door(e["x"], e["y"], *target))
+        # a fall is no way out: 0xA9's 1,200 would cover the minimap and slow every step
+        doors.append(soc_floor.Door(e["x"], e["y"], *target, marked=not falls))
     stairs = [t for t in p.gba["triggers"] if t["kind"] == NEXT_FLOOR]
     nxt = next_floor_of(p, the_plan)
     for t in stairs:
@@ -820,8 +825,7 @@ def assign_specs(
                     if soc_world.is_world_floor(p.gba)
                     else p.dungeon.area_id
                 ),
-                **(WORLD_FLOOR_ROW if soc_world.is_world_floor(p.gba) else {}),
-                **(SMALL_WORLD_ROW if soc_world.is_small_world(p.gba) else {}),
+                **NO_AREA_GRID,
                 "map_title": "None",
                 # Dawn of Souls plays no ambient loop or reverb on its floors (the base place's
                 # fog, sparks and dust came with the template row)
@@ -846,13 +850,13 @@ def assign_specs(
 WRAPS, NO_WRAP = "3", "0"
 NO_AMBIENT, NO_REVERB = "0", "0"  # map.csv environmental_se_id, reverb_flag
 SOC_FLOOR = "1"  # map.csv floor of every Soul of Chaos map (return_point_floor)
-# map.csv columns of a small world drawn on FF1 PR's world map that are not the world's: no world
-# monster-area grid (the plugin draws by cell), and no tents: Dawn of Souls lets a Sleeping Bag, Tent or
-# Cottage be used only on map 0, its real world map, and not from the airship (the item menu's check
-# at ROM 0x08030C74: map id == 0 and vehicle <= 2), so not on 0x95, 0xD2 or 0xD3
-# a map laid out as a world: no FF1 PR world encounter grid (the plugin rolls Dawn of Souls' cells)
-WORLD_FLOOR_ROW = {"encount_area_grid_id": "0"}
-SMALL_WORLD_ROW = {"sleeping_availability": "0"}
+# no FF1 PR world encounter grid on any map, those laid out as a world on its world map's row included
+# (the plugin rolls Dawn of Souls' cells)
+NO_AREA_GRID = {"encount_area_grid_id": "0"}
+NO_BATTLES = {
+    "monster_set_id": "0",
+    **NO_AREA_GRID,
+}  # a row that starts no battle itself
 GROUND_COLLISION = "GroundCollision"  # FF1 PR's walked collision layer on a floor
 WORLD_STYLE = 0  # a GBA map's map_type: world-style (0x95, 0xC6, 0xD2, 0xD3)
 # Dawn of Souls names no place for its side maps (shops, inns, houses, the village: ROM 0x08065298
@@ -1091,14 +1095,37 @@ def map_music(gba: dict[str, Any]) -> dict[str, str]:
 
 def menu_rules(p: Planned, the_plan: Plan) -> dict[str, str]:
     """``map`` columns for the field menu. As on Dawn of Souls, Exit, Teleport and Emergency Exit
-    work only on a dungeon's entrance (code 0x080304A6: "map > 0x7B" greys them). Save follows
-    FF1 PR's own rule: its map.csv allows it on the world map only (1 on map 1, 0 on the other
-    129), so no Soul of Chaos map allows it, small worlds included."""
+    work only on a dungeon's entrance (code 0x080304A6: "map > 0x7B" greys them). Save and tents
+    are ``rest_rules``', once the map's battles are known."""
     entrance = the_plan.sequence[p.dungeon.index][0] == p.gba_id
     return {
         "moving_availability": AVAILABLE if entrance else UNAVAILABLE,
-        "save_availability": UNAVAILABLE,
     }
+
+
+def rest_rules(row: dict[str, str], rolls_battles: bool) -> dict[str, str]:
+    """The ``map`` columns that let the party rest: Save, and Sleeping Bag, Tent and Cottage, together.
+    Both work on a map where no random battle can start: its finished ``row`` has no monster set and no
+    area grid, and the plugin rolls none there (``rolls_battles``: Battles.cs has the map in its step
+    rates or cells). A choice of this mod's own: Dawn of Souls saves anywhere and has tents on its world
+    map only (ROM 0x08030C74), FF1 PR has both on its world map only. Quick Save is
+    not a column: it works everywhere."""
+    calm = not rolls_battles and all(row[k] == v for k, v in NO_BATTLES.items())
+    value = AVAILABLE if calm else UNAVAILABLE
+    return {"save_availability": value, "sleeping_availability": value}
+
+
+def is_safe(p: Planned) -> bool:
+    """Save and tents work on the map (``rest_rules``, once its row is finished), so its name says so."""
+    return p.spec is not None and p.spec.row["save_availability"] == AVAILABLE
+
+
+def map_title(p: Planned, the_plan: Plan) -> str:
+    """The map's own name beside its dungeon's, in English: its floor, marked where the map is safe. An
+    entrance is no floor: it has a name only to say that it is safe."""
+    if the_plan.is_floor(p) or p.gba_id in UNNAMED_MAPS:
+        return f"B{p.floor}" + (words.SAFE_MARK if is_safe(p) else "")
+    return words.SAFE_PLACE if is_safe(p) else ""
 
 
 def return_point_floor(gba: dict[str, Any]) -> dict[str, str]:
@@ -1283,7 +1310,7 @@ def build_map(
         pool,
         list(p.points),
         [d for d in doors if (d.x, d.y) not in owned],
-        map_floor_key(p.spec.map_id) if on_floor or p.gba_id in UNNAMED_MAPS else "",
+        map_floor_key(p.spec.map_id) if map_title(p, the_plan) else "",
         rooms=rooms,
         room_doors=room_doors,
         chests=chests,
@@ -1292,6 +1319,8 @@ def build_map(
             if on_floor
             else soc_floor.QUIET_TITLES[soc_floor.TITLE_AREA_AND_FLOOR]
             if p.gba_id in UNNAMED_MAPS
+            else soc_floor.TITLE_AREA_AND_FLOOR
+            if is_safe(p)
             else soc_floor.TITLE_AREA_ONLY
         ),
         facings=p.facing,
@@ -1520,6 +1549,14 @@ def build_map(
         # sailed with FF1 PR's own ship and airship (Vehicles.cs places them), or crossed by
         # FF1 PR's own canoe (0xC6's river)
         map_layers, sets = soc_world.lay_out(export, gba, map_layers, sets)
+    for name, part in {
+        "entity_default": map_layers["entity_default"],
+        **(sets or {}),
+    }.items():
+        if clash := soc_floor.resident_clashes(part):
+            raise ValueError(
+                f"map {gba_name(p.gba_id)}: {name} has the resident entities' ids {clash}"
+            )
     add_map(
         export,
         mod,
@@ -2469,7 +2506,11 @@ def build(
     for g, values in rows.items():
         spec = the_plan.maps[g].spec
         assert spec is not None
-        the_plan.maps[g].spec = dataclasses.replace(spec, row={**spec.row, **values})
+        row = {**spec.row, **values}
+        rolls = g in parties.step_rates or g in parties.cells
+        the_plan.maps[g].spec = dataclasses.replace(
+            spec, row={**row, **rest_rules(row, rolls)}
+        )
     for gba_id in sorted(the_plan.maps):
         p = the_plan.maps[gba_id]
         if p.spec is None:
@@ -2609,6 +2650,12 @@ def build(
         if p.spec is not None and soc_world.is_world_floor(p.gba)
     ]
     visits["world_floors"] = sorted(p.spec.map_id for p in world_floors)
+    # the maps whose names are marked safe (Visits.cs, SaveList.cs)
+    visits["safe_maps"] = sorted(
+        p.spec.map_id
+        for p in the_plan.maps.values()
+        if p.spec is not None and is_safe(p)
+    )
     # floors where Dawn of Souls draws the party in the canoe (CanoeFloors.cs)
     visits["canoe_floors"] = {
         str(p.spec.map_id): entry
@@ -2657,14 +2704,22 @@ def build(
     )
     add_text(mod, export, {d.area_key: d.name for d in dungeons})
     add_text(mod, export, soc_floor.chest_text(gba_dir))
-    add_text(mod, export, {floor_key(n): f"B{n}" for n in range(1, MAX_FLOORS + 1)})
     add_text(
         mod,
         export,
         {
-            map_floor_key(p.spec.map_id): f"B{p.floor}"
-            for g, p in the_plan.maps.items()
-            if p.spec is not None and (the_plan.is_floor(p) or p.gba_id in UNNAMED_MAPS)
+            floor_key(n, bool(mark)): f"B{n}{mark}"
+            for mark in ("", words.SAFE_MARK)
+            for n in range(1, MAX_FLOORS + 1)
+        },
+    )
+    add_text(
+        mod,
+        export,
+        {
+            map_floor_key(p.spec.map_id): title
+            for p in the_plan.maps.values()
+            if p.spec is not None and (title := map_title(p, the_plan))
         },
     )
     add_text(

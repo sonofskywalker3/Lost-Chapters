@@ -122,6 +122,24 @@ def test_japanese_keeps_the_rom_line_breaks_as_ff1_pr_japanese_does() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("lang", "floor", "entrance"),
+    [
+        ("en", "B5 (Safe)", "Safe"),
+        ("de", "5. UG (sicher)", "Sicher"),
+        ("fr", "5e sous-sol (sûr)", "Zone sûre"),
+        ("it", "Piano -5 (sicuro)", "Zona sicura"),
+        ("es", "S5 (seguro)", "Zona segura"),
+        ("ja", "Ｂ５Ｆ（安全）", "安全"),
+    ],
+)
+def test_a_safe_maps_name_is_marked_in_each_language(
+    lang: str, floor: str, entrance: str
+) -> None:
+    assert sl.words.wording("B5 (Safe)", lang) == floor
+    assert sl.words.wording("Safe", lang) == entrance
+
+
 def test_a_line_the_language_rom_lacks_stays_english_or_takes_its_listed_wording(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

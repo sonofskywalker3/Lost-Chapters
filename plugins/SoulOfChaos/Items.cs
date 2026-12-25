@@ -28,7 +28,6 @@ internal static class Items
     private const int HeldTickFrames = 10;
     private static readonly Random random = new();
     private const int SpellLevels = 8;
-    private const int KoCondition = 4, StoneCondition = 10; // condition.csv
 
     internal static void Install(Harmony harmony, string modFolder)
     {
@@ -202,11 +201,12 @@ internal static class Items
 
     private static int Cap(string stat) => stat == "max_hp" ? Rules.MaxHp : Rules.StatCap;
 
-    /// <summary>Whether a raiser does anything for this member: alive, and the stat under its cap.</summary>
+    /// <summary>Whether a raiser does anything for this member: neither fallen nor stone (Dawn of Souls: status &amp; 3,
+    /// ROM 0x08030E12, 0x08030F68), and the stat under its cap.</summary>
     private static bool Raises(OwnedCharacterData m, Raiser r)
     {
         var p = m.Parameter;
-        if (p == null || p.CurrentHP <= 0)
+        if (p == null || OutOfAction(m))
         {
             return false;
         }
@@ -274,15 +274,13 @@ internal static class Items
     /// <summary>Fallen or turned to stone: Dawn of Souls' party status passes such a member by (ROM 0x0805E5D2, 0x0805E602).</summary>
     private static bool OutOfAction(OwnedCharacterData m)
     {
+        var ids = new List<int>();
         var conditions = m.Parameter.CurrentConditionList;
-        for (int i = 0; i < conditions.Count; i++)
+        for (int i = 0; conditions != null && i < conditions.Count; i++)
         {
-            if (conditions[i]?.Id is KoCondition or StoneCondition)
-            {
-                return true;
-            }
+            ids.Add(conditions[i]?.Id ?? 0);
         }
-        return m.Parameter.CurrentHP <= 0;
+        return Rules.OutOfAction(m.Parameter.CurrentHP, ids);
     }
 
     private static void DrainTick()

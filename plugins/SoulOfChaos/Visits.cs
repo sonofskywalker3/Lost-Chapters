@@ -61,6 +61,9 @@ internal static class Visits
     private static int floorsPerTier = 10;
     private static string titlePrefix = ""; // a floor map's title key is this + its map id
     internal static string FloorTitlePrefix => titlePrefix;
+    // the maps where Save and tents work, named so (visits.json "safe_maps", from the same map rows)
+    private static readonly HashSet<int> safeMaps = new();
+    private static readonly HashSet<int> entrances = new();
     private static readonly List<(PropertyGotoMap Door, int Map, int Point, string Group, string Asset)> rewritten = new();
 
     internal static void Install(Harmony harmony, string modFolder)
@@ -119,6 +122,10 @@ internal static class Visits
         {
             titlePrefix = prefix.GetString() ?? "";
         }
+        if (root.TryGetProperty("safe_maps", out JsonElement safe))
+        {
+            safeMaps.UnionWith(Ints(safe));
+        }
         if (root.TryGetProperty("floors_per_tier", out JsonElement perTier))
         {
             floorsPerTier = perTier.GetInt32();
@@ -157,6 +164,7 @@ internal static class Visits
         }
         foreach (JsonElement d in root.GetProperty("dungeons").EnumerateArray())
         {
+            entrances.Add(d.GetProperty("entrance").GetInt32());
             var entryLists = new[] { "pool", "alternate_entries" }
                 .Where(k => d.TryGetProperty(k, out _))
                 .ToDictionary(k => k, k => d.GetProperty(k).EnumerateArray().ToList());
@@ -363,7 +371,7 @@ internal static class Visits
             var text = MessageManager.Instance?.GetMessageDictionary();
             if (text != null && titlePrefix.Length > 0)
             {
-                text[$"{titlePrefix}{roll.Map}"] = FloorName(text, roll.Floor);
+                text[$"{titlePrefix}{roll.Map}"] = FloorName(text, VisitLogic.FloorNameKey(roll.Floor, safeMaps.Contains(roll.Map)));
             }
         }
         catch (Exception e)
@@ -408,7 +416,7 @@ internal static class Visits
         var text = MessageManager.Instance?.GetMessageDictionary();
         if (text != null && titlePrefix.Length > 0)
         {
-            text[$"{titlePrefix}{roll.Map}"] = FloorName(text, floor);
+            text[$"{titlePrefix}{roll.Map}"] = FloorName(text, VisitLogic.FloorNameKey(floor, safeMaps.Contains(roll.Map)));
         }
         Plugin.Log.LogInfo($"visits: {d.Name} B{floor + 1} is map {roll.Map} (start {roll.Start}, chests {roll.ChestMask:x})");
         return (roll.Map, VisitLogic.Arrival(d, roll, stairsPoint), floor);
@@ -457,13 +465,13 @@ internal static class Visits
         return visit;
     }
 
-    /// <summary>A floor's name in the language played ("B1", "1. UG"...), as the builder wrote it for every
-    /// depth (scripts/soc_dungeon.py floor_key, soc_languages_words.py).</summary>
-    internal static string FloorName(Il2CppSystem.Collections.Generic.Dictionary<string, string> text, int floor)
-    {
-        string key = VisitLogic.FloorNameKey(floor);
-        return text.ContainsKey(key) ? text[key] : $"B{floor + 1}";
-    }
+    internal static string? NameKey(DungeonData d, VisitState visit, int map) =>
+        VisitLogic.NameKey(d, visit, map, entrances, safeMaps);
+
+    /// <summary>A floor's name in the language played ("B1", "1. UG"..., marked on a safe map), as the builder
+    /// wrote it for every depth (scripts/soc_dungeon.py floor_key, soc_languages_words.py).</summary>
+    private static string FloorName(Il2CppSystem.Collections.Generic.Dictionary<string, string> text, string key) =>
+        text.ContainsKey(key) ? text[key] : key;
 
     private static void TitlePrefix(MessageManager __instance, string key)
     {
@@ -474,7 +482,7 @@ internal static class Visits
                 return;
             }
             var text = __instance.GetMessageDictionary();
-            if (SaveList.FloorOf(key) is int saved)
+            if (SaveList.NameOf(key) is string saved)
             {
                 text[key] = FloorName(text, saved);
                 return;
@@ -489,7 +497,10 @@ internal static class Visits
             {
                 return;
             }
-            text[key] = FloorName(text, VisitLogic.NamedFloor(d, visit!, map));
+            if (NameKey(d, visit!, map) is string name)
+            {
+                text[key] = FloorName(text, name);
+            }
         }
         catch (Exception e)
         {

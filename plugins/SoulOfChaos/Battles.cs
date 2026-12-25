@@ -9,7 +9,6 @@ using Last.Management;
 using Last.Entity.Field;
 using Last.Map;
 using SoulOfChaos.Core;
-using Object = UnityEngine.Object;
 
 namespace SoulOfChaos;
 
@@ -111,7 +110,7 @@ internal static class Battles
     {
         try
         {
-            FieldController? controller = Object.FindObjectOfType<FieldMap>()?.fieldController;
+            FieldController? controller = Scene.Field?.fieldController;
             if (__instance == null || controller == null || entity == null)
             {
                 return;

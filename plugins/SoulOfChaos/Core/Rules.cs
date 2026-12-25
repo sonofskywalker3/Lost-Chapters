@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace SoulOfChaos.Core;
 
@@ -22,6 +23,12 @@ public static class Rules
 
     public const int StatCap = 99; // power, vitality, agility, INT and luck, on both
     public const int MpPerCharge = 5; // a Soma Drop: +5 max MP on Dawn of Souls, +1 charge a level here
+
+    private const int KoCondition = 4, StoneCondition = 10; // condition.csv
+
+    /// <summary>A member who is fallen or turned to stone, whom Dawn of Souls' stat raisers and tricksters pass by.</summary>
+    public static bool OutOfAction(int hp, IReadOnlyList<int> conditions) =>
+        hp <= 0 || conditions.Contains(KoCondition) || conditions.Contains(StoneCondition);
 
     /// <summary>How much of a raise fits under the cap (Dawn of Souls refuses a raiser at 99, 999 for max HP,
     /// ROM 0x08030BF4, and stops the raise there). <paramref name="own"/> is the whole stat without equipment.</summary>

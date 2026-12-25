@@ -16,17 +16,17 @@ namespace SoulOfChaos;
 /// out from the slot's saved scenario variables (the visit's dungeon, floor and seed). A side map's save (a
 /// shop, an inn) is named by the floor it belongs to, as Dawn of Souls' list does (ROM 0x08065400). A
 /// postfix on <c>SaveSlotData.CreateSlotListData</c>, where the slot's area and location keys are set. FF1 PR may
-/// read the slots on another thread, so the game's texts are left alone there: the floor is only noted, and
+/// read the slots on another thread, so the game's texts are left alone there: the name's key is only noted, and
 /// <c>Visits.TitlePrefix</c> writes the name when the list asks for it.
 /// </summary>
 internal static class SaveList
 {
     private const int VarDungeon = Visits.VarDungeon, VarFloor = Visits.VarFloor, VarSeed = Visits.VarSeed;
 
-    private static readonly ConcurrentDictionary<string, int> floors = new(); // a slot's own key: its floor
+    private static readonly ConcurrentDictionary<string, string> names = new(); // a slot's own key: its floor's name key
 
-    /// <summary>The floor (0 = B1) a slot's own key stands for; null for any other key.</summary>
-    internal static int? FloorOf(string key) => floors.TryGetValue(key, out int floor) ? floor : null;
+    /// <summary>The floor name's key a slot's own key stands for; null for any other key.</summary>
+    internal static string? NameOf(string key) => names.TryGetValue(key, out string? name) ? name : null;
 
     internal static void Install(Harmony harmony)
     {
@@ -59,8 +59,13 @@ internal static class SaveList
                 return;
             }
             var visit = new VisitState(d.Index, g[VarFloor].GetInt32(), unchecked((uint)g[VarSeed].GetInt32()));
+            string? name = Visits.NameKey(d, visit, map);
+            if (name == null)
+            {
+                return;
+            }
             string key = $"{location}_slot{__instance.Id}";
-            floors[key] = VisitLogic.NamedFloor(d, visit, map);
+            names[key] = name;
             __instance._CurrentLocation_k__BackingField = key;
         }
         catch (Exception e)

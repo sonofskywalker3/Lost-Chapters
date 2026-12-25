@@ -90,7 +90,7 @@ def expected(
         if (gap := words.ROM_GAPS.get((lang, r.table, r.index))) is not None:
             return gap, words.GAP_REASON
     if key in traced.mod_own:
-        return words.wording(english, lang), words.FLOOR_REASON
+        return words.wording(english, lang), words.reason(english)
     if key in traced.same:
         return english, None
     return None

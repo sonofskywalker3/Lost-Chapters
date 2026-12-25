@@ -175,9 +175,11 @@ Mod Saves has not been tried on Steam either.
 
 The dungeons are a gauntlet. You can only save, or use a Sleeping Bag, Tent or Cottage, on safe floors:
 the ones with no random battles. Every boss floor is one, so you can save and rest before each boss.
-Safe floors say (Safe) after their name when you arrive. Quick Save works on any floor. This is my own
-design choice, not how Dawn of Souls did it: there you could save anywhere, and tents only worked
-outdoors.
+Safe floors say (Safe) after their name when you arrive. Quick Save works on any floor. Safe only means
+no random battles: bosses, and anyone who fights you when you talk to them, are still there. Tents don't
+work while you're in a canoe, as in the base game. One floor of Lifespring Grotto is all water, so there
+you can only save. This is my own design choice, not how Dawn of Souls did it: there you could save
+anywhere, and tents only worked outdoors.
 
 I'd really like to know what you think of this. Do you like the safe floors? Do they make the dungeons
 too easy? Should they only let you save, with no tents anywhere inside? Tell me in the comments/issues.

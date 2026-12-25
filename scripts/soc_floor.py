@@ -817,6 +817,7 @@ class Door:
     y: int
     map_id: int
     point_id: int
+    marked: bool = True  # stairs on the minimap
 
 
 @dataclass(frozen=True)
@@ -837,15 +838,34 @@ def _objects(entity: dict[str, Any]) -> list[dict[str, Any]]:
     return [o for lay in entity["layers"] for o in lay.get("objects", [])]
 
 
+# FF1 PR's resident entities, on every map (resident_mapobject.csv): the Sleeping Bag, Tent and Cottage
+# pictures and one more. Their scripts find them by entity id, so no object of a map may have one of these
+RESIDENT_IDS = range(900, 904)
+
+
+def free_id(number: int) -> int:
+    """``number``, or the next entity id past the resident entities'."""
+    return RESIDENT_IDS.stop if number in RESIDENT_IDS else number
+
+
+def resident_clashes(entity: dict[str, Any]) -> list[int]:
+    """The entity ids of ``entity``'s objects that are a resident entity's."""
+    ids = (_props(o).get("entity_id") for o in _objects(entity))
+    return sorted(i for i in ids if i in RESIDENT_IDS)
+
+
 class _Placer:
     """Copies of template objects put on cells, numbered after the entity's own objects."""
 
     def __init__(self, entity: dict[str, Any]) -> None:
         existing = _objects(entity)
-        self.next_id = 1 + max(
-            [o.get("id", 0) for o in existing]
-            + [_props(o).get("entity_id", 0) for o in existing]
-            + [0]
+        self.next_id = free_id(
+            1
+            + max(
+                [o.get("id", 0) for o in existing]
+                + [_props(o).get("entity_id", 0) for o in existing]
+                + [0]
+            )
         )
 
     def place(
@@ -856,7 +876,7 @@ class _Placer:
         obj["name"] = name
         obj["x"], obj["y"] = x * TILE_PX, (y + 1) * TILE_PX
         _set_props(obj, {"entity_id": self.next_id, **values})
-        self.next_id += 1
+        self.next_id = free_id(self.next_id + 1)
         return obj
 
 
@@ -1089,7 +1109,7 @@ def add_places(
     facings: dict[Cell, str] | None = None,
 ) -> dict[str, Any]:
     """A copy of ``entity`` with arrival points ``(point id, x, y)`` and ``doors`` added (and the
-    stairs icon at each door, where the map has a minimap layer). New objects are copies of the
+    stairs icon at each marked door, where the map has a minimap layer). New objects are copies of the
     template's (by default the entity's own), numbered after the ones already there. Those on a
     cell in ``rooms`` go on the room's layer. With ``telepo``, the i-th door and arrival are a
     way in and the place outside it: a TelepoPoint on the arrival cell links them, as the world
@@ -1151,7 +1171,7 @@ def add_places(
             }
             telepo_tpl = _template(tpl, LAYER_UPPER, OBJ_TELEPO)
             layer_at(x, y).append(place(telepo_tpl, x, y, "TelepoPoint", link))
-        if mini_tpl is not None:
+        if mini_tpl is not None and d.marked:
             layers[LAYER_MINIMAP]["objects"].append(
                 place(
                     mini_tpl,

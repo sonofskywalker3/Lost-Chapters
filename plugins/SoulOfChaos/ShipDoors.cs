@@ -10,7 +10,6 @@ using Last.Management;
 using Last.Map;
 using SoulOfChaos.Core;
 using UnityEngine;
-using Object = UnityEngine.Object;
 
 namespace SoulOfChaos;
 
@@ -140,9 +139,9 @@ internal static class ShipDoors
         }
     }
 
-    private static (int X, int Y)? PartyCell(Door d)
+    private static (int X, int Y)? PartyCell(FieldController controller, Door d)
     {
-        FieldPlayer? player = Object.FindObjectOfType<FieldPlayer>();
+        FieldPlayer? player = controller.player;
         if (player == null)
         {
             return null;
@@ -159,7 +158,7 @@ internal static class ShipDoors
         }
         try
         {
-            MainGame? game = Object.FindObjectOfType<MainGame>();
+            MainGame? game = Scene.Game;
             if (game == null || game.CurrentState<SubSceneManagerMainGame.State>() != SubSceneManagerMainGame.State.Player)
             {
                 return;
@@ -208,7 +207,7 @@ internal static class ShipDoors
                 boarding = null;
                 // the world has its ship again: from here FF1 PR keeps the entry itself
                 ModStorage.Set(DataStorage.Instance, DataStorage.Category.kScenarioFlag1, b.Parked, 0);
-                if (map == b.World && riding == VehicleLogic.FootId && PartyCell(b) == (b.ArriveX, b.ArriveY))
+                if (map == b.World && riding == VehicleLogic.FootId && PartyCell(fc, b) == (b.ArriveX, b.ArriveY))
                 {
                     fc.ChangeTransportation(VehicleLogic.ShipId, true, false);
                     Plugin.Log.LogInfo($"ship doors: back aboard the ship at {b.ArriveX},{b.ArriveY}");
@@ -221,7 +220,7 @@ internal static class ShipDoors
             }
             foreach (Door d in doors)
             {
-                if (d.World != map || PartyCell(d) != (d.DoorX, d.DoorY) || game.eventProcedure == null)
+                if (d.World != map || PartyCell(fc, d) != (d.DoorX, d.DoorY) || game.eventProcedure == null)
                 {
                     continue;
                 }

@@ -214,12 +214,15 @@ def test_entities_place_arrivals_and_doors_on_cells() -> None:
     out = soc_floor.entities(
         _template_entities(),
         [(14, 26)],
-        [soc_floor.Door(18, 6, 76, 1)],
+        [soc_floor.Door(18, 6, 76, 1), soc_floor.Door(19, 6, 76, 1, marked=False)],
         "MSGARA_NAME_06",
     )
     by_layer = {lay["name"]: lay["objects"] for lay in out["layers"]}
     assert by_layer["BottomObject"] == []
-    point, door = by_layer["UpperObject"]
+    point, door, _ = by_layer["UpperObject"]
+    assert [o["x"] for o in by_layer["MinimapObject"]] == [
+        18 * 16
+    ]  # the marked door only
     props = {p["name"]: p["value"] for p in point["properties"]}
     assert (point["x"], point["y"]) == (14 * 16, 27 * 16)
     assert props["object_id"] == 1 and props["title_id"] == "MSGARA_NAME_06"
@@ -995,15 +998,66 @@ def test_a_dungeons_maps_lead_into_each_other(tmp_path: Path) -> None:
         )
 
 
-def test_exit_spells_work_only_on_the_entrance_and_save_nowhere(
-    tmp_path: Path,
-) -> None:
+def test_exit_spells_work_only_on_the_entrance(tmp_path: Path) -> None:
     import soc_dungeon
 
     plan = soc_dungeon.plan(_gba_dungeon_dir(tmp_path), (soc_dungeon.DUNGEONS[0],))
     rules = {g: soc_dungeon.menu_rules(p, plan) for g, p in plan.maps.items()}
     assert {g for g, r in rules.items() if r["moving_availability"] == "1"} == {120}
-    assert {r["save_availability"] for r in rules.values()} == {"0"}
+
+
+@pytest.mark.parametrize(
+    ("monster_set", "grid", "rolls", "rest"),
+    [
+        ("0", "0", False, "1"),
+        ("72", "0", False, "0"),
+        ("0", "1", False, "0"),
+        ("0", "0", True, "0"),  # the plugin rolls Dawn of Souls' battles by cell
+    ],
+)
+def test_save_and_tents_work_together_where_no_random_battle_can_start(
+    monster_set: str, grid: str, rolls: bool, rest: str
+) -> None:
+    import soc_dungeon
+
+    row = {"monster_set_id": monster_set, "encount_area_grid_id": grid}
+    assert soc_dungeon.rest_rules(row, rolls) == {
+        "save_availability": rest,
+        "sleeping_availability": rest,
+    }
+
+
+def test_a_safe_maps_name_says_so_and_an_unsafe_entrance_has_none(
+    tmp_path: Path,
+) -> None:
+    import soc_dungeon
+
+    plan = soc_dungeon.plan(_gba_dungeon_dir(tmp_path), (soc_dungeon.DUNGEONS[0],))
+
+    def title(gba_id: int, save: str) -> str:
+        p = plan.maps[gba_id]
+        p.spec = dataclasses.replace(
+            soc_build.CLONE_TEST, row={"save_availability": save}
+        )
+        return soc_dungeon.map_title(p, plan)
+
+    assert [title(g, "1") for g in (120, 135, 124)] == [
+        "Safe",
+        "B2 (Safe)",
+        "B2 (Safe)",
+    ]
+    assert [title(g, "0") for g in (120, 135, 124)] == ["", "B2", "B2"]
+
+
+def test_placed_objects_never_take_a_resident_entitys_id() -> None:
+    entity = {"layers": [{"objects": [{"id": 898, "properties": []}]}]}
+    placer = soc_floor._Placer(entity)
+    tpl = {"properties": [{"name": "entity_id", "type": "int", "value": 0}]}
+    placed = [placer.place(tpl, 0, 0, "x", {}) for _ in range(3)]
+    assert [o["id"] for o in placed] == [899, 904, 905]
+    assert soc_floor.resident_clashes({"layers": [{"objects": placed}]}) == []
+    tent = {"properties": [{"name": "entity_id", "type": "int", "value": 901}]}
+    assert soc_floor.resident_clashes({"layers": [{"objects": [tent]}]}) == [901]
 
 
 def test_a_map_plays_its_own_gba_track() -> None:
@@ -1396,7 +1450,8 @@ def test_a_map_leading_back_onto_itself_shows_no_banner(tmp_path: Path) -> None:
 
 
 def test_a_fall_back_to_the_start_takes_its_own_arrival_point() -> None:
-    """0xA9: a fresh arrival on the start shows the banner, so a fall must not share its point."""
+    """0xA9: a fresh arrival on the start shows the banner, so a fall must not share its point;
+    nor is it a way out for the minimap to mark."""
     import soc_dungeon
 
     gba = {
@@ -1411,7 +1466,10 @@ def test_a_fall_back_to_the_start_takes_its_own_arrival_point() -> None:
     p.point((36, 26))
     the_plan = soc_dungeon.Plan({0xA9: p}, {0: [0xA9]})
     doors = soc_dungeon.ways_out(p, the_plan)
-    assert [d.point_id for d in doors] == [soc_dungeon.FALL_POINT, 2]
+    assert [(d.point_id, d.marked) for d in doors] == [
+        (soc_dungeon.FALL_POINT, False),
+        (2, True),
+    ]
 
 
 def test_a_tasks_mark_moves_to_where_the_event_draws_the_stairs() -> None:

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using HarmonyLib;
+using Last.Data.Master;
 using Last.Entity.Field;
 using Last.Management;
 using Last.Map;
@@ -59,6 +60,9 @@ internal static class CanoeFloors
         harmony.Patch(
             AccessTools.Method(typeof(FieldMap), nameof(FieldMap.LateUpdate)),
             postfix: new HarmonyMethod(typeof(CanoeFloors), nameof(Tick)));
+        harmony.Patch(
+            AccessTools.Method(typeof(FieldController), nameof(FieldController.SetupCurrentInvalidContent)),
+            postfix: new HarmonyMethod(typeof(CanoeFloors), nameof(NoTentsAfloat)));
         Plugin.Log.LogInfo($"canoe floors: the party drawn in the canoe on {floors.Count} maps ({string.Join(", ", floors.Keys)})");
     }
 
@@ -90,7 +94,7 @@ internal static class CanoeFloors
             {
                 return; // still being set up, or FF1 PR's own vehicle
             }
-            bool party = InCanoe(player);
+            bool party = InCanoe(controller, floor, player);
             if (floor != null && Draw(player, party, walking, canoe))
             {
                 player.loopAnim = player.spriteAnimLastField?.PlayingMode == AnimationPlayMode.Loop; // as FF1 PR's GetOn sets it
@@ -103,17 +107,10 @@ internal static class CanoeFloors
                 return;
             }
             // hidden (no event runs) it stands where the last event left it: it is kept as the party is
-            puppetInCanoe = puppet.gameObject.activeInHierarchy ? InCanoe(puppet) : party;
+            puppetInCanoe = puppet.gameObject.activeInHierarchy ? InCanoe(controller, floor, puppet) : party;
             if (Draw(puppet, puppetInCanoe, walking, canoe))
             {
                 Log("the event's figure", puppetInCanoe);
-            }
-
-            bool InCanoe(FieldEntity who)
-            {
-                Vector3 here = who.transform.localPosition; // as startPos and destPos are
-                return floor != null && floor.InCanoe(
-                    Cell(controller, who.IsMoving ? who.startPos : here), Cell(controller, who.IsMoving ? who.destPos : here));
             }
 
             void Log(string who, bool inCanoe)
@@ -132,6 +129,50 @@ internal static class CanoeFloors
                 Plugin.Log.LogError($"canoe floors: {e}");
             }
             failed = true; // once: this runs every frame
+        }
+    }
+
+    private static bool InCanoe(FieldController controller, CanoeFloor? floor, FieldEntity who)
+    {
+        Vector3 here = who.transform.localPosition; // as startPos and destPos are
+        return floor != null && floor.InCanoe(
+            Cell(controller, who.IsMoving ? who.startPos : here), Cell(controller, who.IsMoving ? who.destPos : here));
+    }
+
+    /// <summary>
+    /// No Sleeping Bag, Tent or Cottage in the canoe, as FF1 PR refuses them in each of its vehicles
+    /// on the world map, where Save works all the same. When the menu opens, the game picks its list of what cannot
+    /// be used by the vehicle it knows of; on these floors the party only looks to be in one, so the game's own
+    /// sleeping items are added here, to a copy (the game keeps its lists). The rest of its vehicle list, the Exit
+    /// and Teleport spells, is left out: they work at an entrance as on Dawn of Souls (0x080304A6).
+    /// </summary>
+    private static void NoTentsAfloat(FieldController __instance)
+    {
+        try
+        {
+            MapModel? model = __instance.mapManager?.CurrentMapModel;
+            FieldPlayer? player = __instance.player;
+            var tents = __instance.contentInvalid?.sleepingConstantsList;
+            UserDataManager? data = UserDataManager.Instance();
+            if (model == null || player == null || tents == null || data?.CurrentlyInvalidContentIds == null
+                || !floors.TryGetValue(model.mapId, out CanoeFloor? floor) || !InCanoe(__instance, floor, player))
+            {
+                return;
+            }
+            var refused = new Il2CppSystem.Collections.Generic.List<int>();
+            foreach (int id in data.CurrentlyInvalidContentIds)
+            {
+                refused.Add(id);
+            }
+            foreach (GameConstantInt tent in tents)
+            {
+                refused.Add(tent.Value1);
+            }
+            data.CurrentlyInvalidContentIds = refused;
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogError($"canoe floors: tents: {e}");
         }
     }
 

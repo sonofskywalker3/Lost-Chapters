@@ -73,7 +73,7 @@ internal static class Vehicles
         }
         try
         {
-            MainGame? game = UnityEngine.Object.FindObjectOfType<MainGame>();
+            MainGame? game = Scene.Game;
             if (game == null || game.CurrentState<SubSceneManagerMainGame.State>() != SubSceneManagerMainGame.State.Player)
             {
                 return;

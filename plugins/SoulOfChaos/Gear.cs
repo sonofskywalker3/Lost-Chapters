@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using BepInEx.Unity.IL2CPP.Hook;
 using HarmonyLib;
 using Last.Data;
 using Last.Data.User;
@@ -59,15 +62,74 @@ internal static class Gear
             AccessTools.Method(typeof(PlayerCharacterParameter), nameof(PlayerCharacterParameter.ConfirmedAttack)),
             postfix: new HarmonyMethod(typeof(Gear), nameof(AttackPostfix))
         );
+        HookCopies();
         Plugin.Log.LogInfo($"gear: red cap {redCap.Length}, mitre {mitre.Length}, ultima {ultima.Length}");
     }
 
     internal static int[] Ids(JsonElement g, string name) =>
         g.TryGetProperty(name, out JsonElement e) ? e.EnumerateArray().Select(x => x.GetInt32()).ToArray() : Array.Empty<int>();
 
+    private const string CopyConstructor = "NativeMethodInfoPtr__ctor_Public_Void_PlayerCharacterParameter_OwnedCharacterData_";
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void CopyFunction(IntPtr self, IntPtr source, IntPtr parent, IntPtr method);
+
+    [ThreadStatic]
+    private static OwnedCharacterData? copiedFrom;
+    private static CopyFunction? copy, copyOriginal; // kept: the game calls them
+    private static INativeDetour? copyHook;
+
+    /// <summary>The menus, battles and refills work on copies of a member. A copy holds its HP and charges to its
+    /// max before it has its equipment, so what the Red Cap and the Mitre add was cut off each time; while a copy
+    /// is made, the member it is made from says what is worn. A native hook: Harmony cannot patch a constructor
+    /// here.</summary>
+    private static void HookCopies()
+    {
+        try
+        {
+            FieldInfo? info = typeof(PlayerCharacterParameter)
+                .GetFields(BindingFlags.NonPublic | BindingFlags.Static)
+                .FirstOrDefault(f => f.Name.StartsWith(CopyConstructor, StringComparison.Ordinal));
+            if (info?.GetValue(null) is not IntPtr method || method == IntPtr.Zero)
+            {
+                Plugin.Log.LogWarning("gear: a member's copy constructor was not found; the Red Cap's and Mitre's gains are cut off in copies");
+                return;
+            }
+            copy = Copy;
+            copyHook = INativeDetour.CreateAndApply(Marshal.ReadIntPtr(method), copy, out copyOriginal);
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogError($"gear: copies: {e}");
+        }
+    }
+
+    private static void Copy(IntPtr self, IntPtr source, IntPtr parent, IntPtr method)
+    {
+        OwnedCharacterData? outer = copiedFrom; // a copy can be made while another is being made
+        try
+        {
+            copiedFrom = source == IntPtr.Zero ? null : new PlayerCharacterParameter(source).parent;
+        }
+        catch (Exception e)
+        {
+            copiedFrom = null;
+            Plugin.Log.LogError($"gear: copy: {e}");
+        }
+        try
+        {
+            // a failure of the game's own constructor goes on to the game: a half-made copy must not pass for a whole one
+            copyOriginal!(self, source, parent, method);
+        }
+        finally
+        {
+            copiedFrom = outer;
+        }
+    }
+
     internal static int Wearing(PlayerCharacterParameter p, int[] ids)
     {
-        OwnedCharacterData? owner = p.parent;
+        OwnedCharacterData? owner = copiedFrom ?? p.parent;
         if (owner == null)
         {
             return -1;

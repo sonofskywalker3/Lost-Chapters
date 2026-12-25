@@ -18,13 +18,14 @@ namespace SoulOfChaos;
 /// Dawn of Souls' six drifting cloud sprites on the maps clouds.json lists (0xA9 and 0xC6),
 /// over the far layer (the cloud sea, soc_sky) and under the floor, fixed to the screen. The motion is
 /// CloudSky's; this makes the six sprites from the build's pictures (cut from the player's ROM extract) and
-/// puts them each frame relative to the far sky. The sorting is the far layer's renderer plus one step per
-/// slot (slot 0 in front); the tile layers' sorting is logged at map setup for the game check.
+/// puts them each frame relative to the far sky. The sorting is the far layer's renderer, with one render
+/// queue per slot (slot 0 in front) under the game's colour filter; the layers' sorting is logged at map setup.
 /// </summary>
 internal static class Clouds
 {
     private const string CloudsFile = "clouds.json";
     private const float FrameSeconds = 1f / 60f;
+    private const int UnderColorFilter = 2453; // the game's colour filter (a tent's nightfall) is drawn at 2454
     private static readonly Dictionary<int, List<string>> pictures = new();
     private static readonly List<int> speeds = new();
     private static readonly List<int> slotPicture = new();
@@ -33,6 +34,7 @@ internal static class Clouds
     private static string folder = "";
     private static CloudSky? sky;
     private static Vector3? centre; // the far sky
+    private static readonly Dictionary<int, Material> materials = new(); // by render queue, kept from map to map
     private static int currentMap = -1;
     private static float carried;
     private static System.Random random = new();
@@ -80,6 +82,22 @@ internal static class Clouds
         objects.Clear();
         sky = null;
         centre = null;
+    }
+
+    /// <summary>
+    /// Between the far sky and the colour filter. By render queue, not by sorting order: an order above the
+    /// filter's (0, as the map's) draws the clouds after it whatever their queue, bright in a tent's nightfall.
+    /// </summary>
+    private static Material UnderFilter(Material plain, int rank)
+    {
+        int queue = UnderColorFilter - CloudSky.Slots + rank;
+        if (!materials.TryGetValue(queue, out Material? m) || m == null)
+        {
+            m = new Material(plain) { renderQueue = queue };
+            UnityEngine.Object.DontDestroyOnLoad(m);
+            materials[queue] = m;
+        }
+        return m;
     }
 
     private static Sprite? Load(string name)
@@ -135,7 +153,7 @@ internal static class Clouds
                 foreach (Renderer r in layer.gameObject.GetComponentsInChildren<Renderer>(true))
                 {
                     far ??= r;
-                    Plugin.Log.LogInfo($"clouds: far layer {layer.gameObject.name} renderer {r.gameObject.name} layer {r.sortingLayerName} order {r.sortingOrder} z {r.transform.position.z}");
+                    Plugin.Log.LogInfo($"clouds: far layer {layer.gameObject.name} renderer {r.gameObject.name} layer {r.sortingLayerName} order {r.sortingOrder} queue {r.sharedMaterial?.renderQueue} z {r.transform.position.z}");
                 }
             }
             foreach (BaseMapRenderer r in UnityEngine.Object.FindObjectsOfType<BaseMapRenderer>())
@@ -143,7 +161,7 @@ internal static class Clouds
                 Renderer? rr = r.gameObject.GetComponent<Renderer>();
                 if (rr != null)
                 {
-                    Plugin.Log.LogInfo($"clouds: tile layer {r.gameObject.name} layer {rr.sortingLayerName} order {rr.sortingOrder} z {rr.transform.position.z}");
+                    Plugin.Log.LogInfo($"clouds: tile layer {r.gameObject.name} layer {rr.sortingLayerName} order {rr.sortingOrder} queue {rr.sharedMaterial?.renderQueue} z {rr.transform.position.z}");
                 }
             }
             random = new System.Random(Environment.TickCount);
@@ -161,11 +179,12 @@ internal static class Clouds
                 var o = new GameObject($"SocCloud{i}");
                 SpriteRenderer sr = o.AddComponent<SpriteRenderer>();
                 sr.sprite = s;
+                sr.sharedMaterial = UnderFilter(sr.sharedMaterial, CloudSky.Rank(i));
                 if (far != null)
                 {
                     o.layer = far.gameObject.layer;
                     sr.sortingLayerID = far.sortingLayerID;
-                    sr.sortingOrder = far.sortingOrder + CloudSky.Rank(i);
+                    sr.sortingOrder = far.sortingOrder;
                 }
                 objects.Add(o);
             }

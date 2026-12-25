@@ -183,8 +183,15 @@ public static class VisitLogic
         return null;
     }
 
-    /// <summary>The text key of a floor's name (0 = B1), as scripts/soc_dungeon.py floor_key writes it.</summary>
-    public static string FloorNameKey(int floor) => $"MSG_MAP_NAME_SOC_B{floor + 1:00}";
+    /// <summary>The text key of a floor's name (0 = B1), or of its name marked safe ("B5 (Safe)"), as
+    /// scripts/soc_dungeon.py floor_key writes it.</summary>
+    public static string FloorNameKey(int floor, bool safe = false) =>
+        $"MSG_MAP_NAME_SOC_B{floor + 1:00}{(safe ? "_SAFE" : "")}";
+
+    /// <summary>The text key of the name <paramref name="map"/> has in a visit: its floor's, marked where the
+    /// map is safe; null on an entrance, which is no floor and keeps the name the builder wrote.</summary>
+    public static string? NameKey(DungeonData d, VisitState visit, int map, ICollection<int> entrances, ICollection<int> safe) =>
+        entrances.Contains(map) ? null : FloorNameKey(NamedFloor(d, visit, map), safe.Contains(map));
 
     /// <summary>The floor a map is named by: its own place in the visit; on a map the visit has no floor for (a
     /// side map: a shop, an inn, a house) the floor the party is on, as Dawn of Souls names every map past

@@ -437,4 +437,20 @@ public class VisitLogicTests
         Assert.Equal("MSG_MAP_NAME_SOC_B02", VisitLogic.FloorNameKey(1));
         Assert.Equal("MSG_MAP_NAME_SOC_B40", VisitLogic.FloorNameKey(39));
     }
+
+    [Fact]
+    public void ASafeMapsNameIsItsFloorsMarkedAndAnEntranceKeepsItsOwn()
+    {
+        DungeonData d = Dungeon();
+        List<FloorRoll> floors = VisitLogic.Floors(d, 77);
+        int last = floors[^1].Map;
+        var visit = new VisitState(d.Index, 1, 77);
+        var entrances = new HashSet<int> { d.Entrance, 901 };
+        var safe = new HashSet<int> { last, 904, d.Entrance, 901 };
+        Assert.Equal($"MSG_MAP_NAME_SOC_B{floors.Count:00}_SAFE", VisitLogic.NameKey(d, visit, last, entrances, safe));
+        Assert.Equal("MSG_MAP_NAME_SOC_B02_SAFE", VisitLogic.NameKey(d, visit, 904, entrances, safe)); // a side map: the party's floor
+        Assert.Equal("MSG_MAP_NAME_SOC_B01", VisitLogic.NameKey(d, visit, floors[0].Map, entrances, safe));
+        Assert.Null(VisitLogic.NameKey(d, visit, d.Entrance, entrances, safe));
+        Assert.Null(VisitLogic.NameKey(d, visit, 901, entrances, safe)); // another dungeon's, after a visit here
+    }
 }
