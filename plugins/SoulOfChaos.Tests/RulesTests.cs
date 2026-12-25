@@ -42,6 +42,29 @@ public class RulesTests
         Assert.Equal(new[] { 1, 1, 2, 3 }, new[] { 0, 1, 2, 3 }.Select(r => Rules.PlusAmount(_ => r)).ToArray());
     }
 
+    [Theory]
+    [InlineData(35, 10, Rules.MaxHp, 10)]
+    [InlineData(995, 10, Rules.MaxHp, 4)]  // stops at the cap
+    [InlineData(98, 3, Rules.StatCap, 1)]
+    [InlineData(99, 3, Rules.StatCap, 0)]
+    [InlineData(104, 3, Rules.StatCap, 0)] // levels may have gone past it: nothing is taken away
+    public void ARaiseStopsAtTheWholeStatsCap(int own, int amount, int cap, int expected)
+    {
+        Assert.Equal(expected, Rules.RaiseWithin(own, amount, cap));
+    }
+
+    [Theory]
+    [InlineData(4, 4, 0, 4)]    // none drunk
+    [InlineData(4, 4, 10, 6)]   // two drunk
+    [InlineData(8, 8, 15, 9)]   // held to 9
+    [InlineData(9, 12, 15, 9)]  // own charges already past it
+    [InlineData(11, 9, 15, 11)] // what battle adds on top stays
+    [InlineData(6, 4, 5, 7)]
+    public void SomaDropsCountInTheChargesHeldToNine(int charges, int own, int addedMaxMp, int expected)
+    {
+        Assert.Equal(expected, Rules.WithSoma(charges, own, addedMaxMp));
+    }
+
     [Fact]
     public void TheSagesLineTakesRightThenLeft()
     {

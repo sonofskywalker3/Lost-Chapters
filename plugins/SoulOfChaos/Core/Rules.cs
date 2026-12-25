@@ -20,6 +20,22 @@ public static class Rules
     public const int HpCap = 9999, ChargeCap = 9; // HpCap: the most damage or healing one hit does
     public const int MaxHp = 999; // a member's max HP at most, on Dawn of Souls and FF1 PR alike
 
+    public const int StatCap = 99; // power, vitality, agility, INT and luck, on both
+    public const int MpPerCharge = 5; // a Soma Drop: +5 max MP on Dawn of Souls, +1 charge a level here
+
+    /// <summary>How much of a raise fits under the cap (Dawn of Souls refuses a raiser at 99, 999 for max HP,
+    /// ROM 0x08030BF4, and stops the raise there). <paramref name="own"/> is the whole stat without equipment.</summary>
+    public static int RaiseWithin(int own, int amount, int cap) => Math.Max(0, Math.Min(amount, cap - own));
+
+    /// <summary>The charges a level that Soma Drops have given, from the max MP they are saved as.</summary>
+    public static int SomaCharges(int addedMaxMp) => Math.Max(0, addedMaxMp) / MpPerCharge;
+
+    /// <summary>FF1 PR's max charges at a level with Soma Drops counted in. It holds the member's own charges
+    /// (<paramref name="own"/>) to 9 and then adds what equipment and battle give, already in
+    /// <paramref name="charges"/>; Soma Drops belong to the part held to 9.</summary>
+    public static int WithSoma(int charges, int own, int addedMaxMp) =>
+        charges + Math.Min(ChargeCap, own + SomaCharges(addedMaxMp)) - Math.Min(ChargeCap, own);
+
     /// <summary>Red Cap: max HP x 125 / 100 (Dawn of Souls), at most 999.</summary>
     public static int RedCapHp(int maxHp) => Math.Min(MaxHp, maxHp * 125 / 100);
 

@@ -171,6 +171,14 @@ required. Without it:
 The game tells you this once per start, when you first enter one of the dungeons.
 Mod Saves has not been tried on Steam either.
 
+### Safe floors
+
+The dungeons are a gauntlet. You can only save, or use a Sleeping Bag, Tent or Cottage, on safe floors:
+the ones with no random battles. Every boss floor is one, so you can save and rest before each boss.
+Safe floors say (Safe) after their name when you arrive. Quick Save works on any floor. This is my own
+design choice, not how Dawn of Souls did it: there you could save anywhere, and tents only worked
+outdoors.
+
 ## Remove
 
 Open the installer, choose the game and press **Remove Soul of Chaos**. The loader, Mod Saves and your other

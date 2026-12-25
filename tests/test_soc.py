@@ -995,7 +995,7 @@ def test_a_dungeons_maps_lead_into_each_other(tmp_path: Path) -> None:
         )
 
 
-def test_exit_spells_work_only_on_the_entrance_and_save_everywhere(
+def test_exit_spells_work_only_on_the_entrance_and_save_nowhere(
     tmp_path: Path,
 ) -> None:
     import soc_dungeon
@@ -1003,7 +1003,7 @@ def test_exit_spells_work_only_on_the_entrance_and_save_everywhere(
     plan = soc_dungeon.plan(_gba_dungeon_dir(tmp_path), (soc_dungeon.DUNGEONS[0],))
     rules = {g: soc_dungeon.menu_rules(p, plan) for g, p in plan.maps.items()}
     assert {g for g, r in rules.items() if r["moving_availability"] == "1"} == {120}
-    assert {r["save_availability"] for r in rules.values()} == {"1"}
+    assert {r["save_availability"] for r in rules.values()} == {"0"}
 
 
 def test_a_map_plays_its_own_gba_track() -> None:

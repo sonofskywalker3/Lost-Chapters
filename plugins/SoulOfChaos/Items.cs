@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using HarmonyLib;
+using Last.Data;
 using Last.Data.User;
+using Last.Defaine.Master;
 using Last.Interpreter;
 using Last.Management;
 using Last.Map;
@@ -25,8 +27,7 @@ internal static class Items
     private static readonly Dictionary<int, int> held = new();
     private const int HeldTickFrames = 10;
     private static readonly Random random = new();
-    // Dawn of Souls refuses a raiser at 99 (999 for max HP) and on a fallen member (ROM 0x08030BF4)
-    private const int StatCap = 99, HpCap = 999, ChargeCap = 9, SpellLevels = 8;
+    private const int SpellLevels = 8;
     private const int KoCondition = 4, StoneCondition = 10; // condition.csv
 
     internal static void Install(Harmony harmony, string modFolder)
@@ -80,6 +81,10 @@ internal static class Items
         harmony.Patch(
             AccessTools.Method(typeof(OwnedItemClient), nameof(OwnedItemClient.UseFunction), new[] { typeof(int), typeof(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int>) }),
             prefix: new HarmonyMethod(typeof(Items), nameof(UsePrefix))
+        );
+        harmony.Patch(
+            AccessTools.Method(typeof(PlayerCharacterParameter), nameof(PlayerCharacterParameter.ConfirmedMaxMpCount)),
+            postfix: new HarmonyMethod(typeof(Items), nameof(SomaPostfix)) { priority = Priority.First } // before Gear's Mitre
         );
         Plugin.Log.LogInfo($"items: {raisers.Count} stat raisers, {held.Count} event items followed in the bag");
     }
@@ -161,22 +166,41 @@ internal static class Items
         return null;
     }
 
-    private static bool AnyChargeBelowCap(Last.Data.PlayerCharacterParameter p)
+    /// <summary>A member's own max charges at a spell level, before Soma Drops and equipment.</summary>
+    private static int OwnCharges(PlayerCharacterParameter p, int level)
     {
-        var max = p.BaseMaxMpCountList;
-        if (max == null)
-        {
-            return false;
-        }
+        var start = p.BaseMaxMpCountList;
+        var grown = p.AddtionalMaxMpCountList;
+        return (start != null && start.ContainsKey(level) ? start[level] : 0)
+            + (grown != null && grown.ContainsKey(level) ? grown[level] : 0);
+    }
+
+    private static bool AnyChargeBelowCap(PlayerCharacterParameter p)
+    {
         for (int level = 1; level <= SpellLevels; level++)
         {
-            if (!max.ContainsKey(level) || max[level] < ChargeCap)
+            if (OwnCharges(p, level) + Rules.SomaCharges(p.AddtionalMaxMp) < Rules.ChargeCap)
             {
                 return true;
             }
         }
         return false;
     }
+
+    /// <summary>The member's own stat without equipment, which is what Dawn of Souls' caps count: the class's
+    /// start (Base) and what was gained since (Addtional, the game's spelling).</summary>
+    private static int Own(PlayerCharacterParameter p, string stat) => stat switch
+    {
+        "max_hp" => p.BaseMaxHp + p.AddtionalMaxHp,
+        "power" => p.BasePower + p.AddtionalPower,
+        "vitality" => p.BaseVitality + p.AddtionalVitality,
+        "intelligence" => p.BaseIntelligence + p.AddtionalIntelligence,
+        "agility" => p.BaseAgility + p.AddtionalAgility,
+        "luck" => p.BaseLuck + p.AddtionalLuck,
+        _ => 0,
+    };
+
+    private static int Cap(string stat) => stat == "max_hp" ? Rules.MaxHp : Rules.StatCap;
 
     /// <summary>Whether a raiser does anything for this member: alive, and the stat under its cap.</summary>
     private static bool Raises(OwnedCharacterData m, Raiser r)
@@ -186,17 +210,24 @@ internal static class Items
         {
             return false;
         }
-        return r.Stat switch
+        return r.Stat == "charges" ? AnyChargeBelowCap(p) : Own(p, r.Stat) < Cap(r.Stat);
+    }
+
+    /// <summary>Soma Drops drunk, on top of the member's own charges and before the Sage's Mitre's tenth.</summary>
+    private static void SomaPostfix(PlayerCharacterParameter __instance, AbilityLevelType levelType, ref int __result)
+    {
+        try
         {
-            "max_hp" => p.BaseMaxHp < HpCap,
-            "charges" => AnyChargeBelowCap(p),
-            "power" => p.BasePower < StatCap,
-            "vitality" => p.BaseVitality < StatCap,
-            "intelligence" => p.BaseIntelligence < StatCap,
-            "agility" => p.BaseAgility < StatCap,
-            "luck" => p.BaseLuck < StatCap,
-            _ => true,
-        };
+            int added = __instance.AddtionalMaxMp;
+            if (added > 0)
+            {
+                __result = Rules.WithSoma(__result, OwnCharges(__instance, (int)levelType), added);
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogError($"items: soma: {e}");
+        }
     }
 
     private static bool UsePrefix(OwnedItemClient __instance, int contentId, Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int> targetIds)
@@ -309,37 +340,46 @@ internal static class Items
         }
     }
 
+    /// <summary>
+    /// The gain goes where FF1 PR puts a level's (StatusUpProvider.Execution) and its own unused permanent-raise
+    /// item function's (OwnedCharacterClient.AddParameter): the Addtional values. A save holds only those; the
+    /// Base values are read from character_status again at every load. A class change touches neither.
+    /// The charges are the exception: a level sets most classes' added charges to its table's row and holds the
+    /// Knight's and Ninja's to 4, so a Soma Drop is kept as Dawn of Souls' own +5 max MP, a saved value that
+    /// FF1 PR does not use (it has no MAX_MP), and counted by <see cref="SomaPostfix"/>.
+    /// </summary>
     private static void Raise(OwnedCharacterData m, Raiser r)
     {
         var p = m.Parameter;
         int n = r.Plus ? Rules.PlusAmount(random.Next) : r.Amount;
+        if (r.Stat == "charges")
+        {
+            p.AddtionalMaxMp += n * Rules.MpPerCharge;
+            Plugin.Log.LogInfo($"items: {m.Name} charges +{n}, {Rules.SomaCharges(p.AddtionalMaxMp)} from Soma Drops in all");
+            return;
+        }
+        n = Rules.RaiseWithin(Own(p, r.Stat), n, Cap(r.Stat));
         switch (r.Stat)
         {
             case "max_hp":
-                p.BaseMaxHp = Math.Min(HpCap, p.BaseMaxHp + n);
-                break;
-            case "charges":
-                for (int level = 1; level <= SpellLevels; level++)
-                {
-                    p.BaseMaxMpCountList[level] = Math.Min(ChargeCap, p.BaseMaxMpCountList[level] + n);
-                }
+                p.AddtionalMaxHp += n;
                 break;
             case "power":
-                p.BasePower = Math.Min(StatCap, p.BasePower + n);
+                p.AddtionalPower += n;
                 break;
             case "vitality":
-                p.BaseVitality = Math.Min(StatCap, p.BaseVitality + n);
+                p.AddtionalVitality += n;
                 break;
             case "intelligence":
-                p.BaseIntelligence = Math.Min(StatCap, p.BaseIntelligence + n);
+                p.AddtionalIntelligence += n;
                 break;
             case "agility":
-                p.BaseAgility = Math.Min(StatCap, p.BaseAgility + n);
+                p.AddtionalAgility += n;
                 break;
             case "luck":
-                p.BaseLuck = Math.Min(StatCap, p.BaseLuck + n);
+                p.AddtionalLuck += n;
                 break;
         }
-        Plugin.Log.LogInfo($"items: {m.Name} {r.Stat} +{n}");
+        Plugin.Log.LogInfo($"items: {m.Name} {r.Stat} +{n}, now {Own(p, r.Stat)}");
     }
 }

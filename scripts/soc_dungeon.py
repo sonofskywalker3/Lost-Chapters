@@ -1090,13 +1090,14 @@ def map_music(gba: dict[str, Any]) -> dict[str, str]:
 
 
 def menu_rules(p: Planned, the_plan: Plan) -> dict[str, str]:
-    """``map`` columns for the field menu, as on Dawn of Souls: Exit, Teleport and Emergency
-    Exit work only on a dungeon's entrance (code 0x080304A6: "map > 0x7B" greys them), Save
-    works on every Soul of Chaos map (seen on eight floors, 2026-11-28)."""
+    """``map`` columns for the field menu. As on Dawn of Souls, Exit, Teleport and Emergency Exit
+    work only on a dungeon's entrance (code 0x080304A6: "map > 0x7B" greys them). Save follows
+    FF1 PR's own rule: its map.csv allows it on the world map only (1 on map 1, 0 on the other
+    129), so no Soul of Chaos map allows it, small worlds included."""
     entrance = the_plan.sequence[p.dungeon.index][0] == p.gba_id
     return {
         "moving_availability": AVAILABLE if entrance else UNAVAILABLE,
-        "save_availability": AVAILABLE,
+        "save_availability": UNAVAILABLE,
     }
 
 
