@@ -233,6 +233,22 @@ All of this was on the Microsoft Store version, 1.2.1.0. Not tested: Steam, Stea
 
 Known problems are listed in the notes of each [release](https://github.com/sonofskywalker3/Lost-Chapters/releases).
 
+## What should come next?
+
+Soul of Chaos is only the first one. I want to restore as many lost chapters as I can, in every Final
+Fantasy Pixel Remaster. I've already started on Soul of Rebirth for FF2. After that, what would you most
+like to see?
+
+- FF1: the Labyrinth of Time (PSP)
+- FF2: the Arcane Labyrinth (PSP)
+- FF3: the extras from the DS version
+- FF4: the Cave of Trials and the Lunar Ruins (GBA)
+- FF5: the Sealed Temple and the four extra jobs (GBA)
+- FF6: the Dragons' Den and the Soul Shrine (GBA)
+
+Reply with your pick, or with something I've missed. I can't promise all of them will work out, but your
+votes will help me decide what to try first.
+
 ## AI disclosure
 
 I design this and I'm testing it; the code is written with Claude Code (Anthropic) under my direction and checked
