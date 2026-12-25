@@ -179,6 +179,9 @@ Safe floors say (Safe) after their name when you arrive. Quick Save works on any
 design choice, not how Dawn of Souls did it: there you could save anywhere, and tents only worked
 outdoors.
 
+I'd really like to know what you think of this. Do you like the safe floors? Do they make the dungeons
+too easy? Should they only let you save, with no tents anywhere inside? Tell me in the comments/issues.
+
 ## Remove
 
 Open the installer, choose the game and press **Remove Soul of Chaos**. The loader, Mod Saves and your other
