@@ -226,7 +226,8 @@ The mechanics have been checked: automated runs went through the game and compar
 monsters, items and text with Dawn of Souls. Much of that jumped from floor to floor with a strong party.
 
 What it hasn't had is a person playing it through. I'm only just starting to play it myself, so I can't
-tell you how it feels just yet. I'd love your feedback on it in the comments/issues.
+tell you how all of it feels just yet, but so far it's just like I remember. Tell me anything that feels
+off to you in the comments/issues.
 
 All of this was on the Microsoft Store version, 1.2.1.0. Not tested: Steam, Steam Deck, Linux.
 
