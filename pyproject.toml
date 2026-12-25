@@ -1,0 +1,24 @@
+[project]
+name = "lost-chapters"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "filelock>=4.3.2",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+    "unitypy>=1.25.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-xdist>=3.8.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "rom: needs a real ROM under experiments/roms; skipped when it is absent",
+    "slow: takes more than a second",
+]

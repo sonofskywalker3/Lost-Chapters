@@ -1,0 +1,646 @@
+"""The Lost Chapters installer on made-up game folders: no real game, ROM or network."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import shutil
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+PACKAGING = ROOT / "installer" / "packaging"
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "installer"), str(PACKAGING)]
+
+import check_package
+import script_list
+from lost_chapters import building, changes, operations, preflight, removing, state
+from lost_chapters.gamefiles import Cancelled, GameFolder, InstallError, inside, sha256
+from lost_chapters.packs import (
+    EUROPE,
+    FF1,
+    JAPAN,
+    LOADER_MARKS,
+    LOADER_NEEDED,
+    MAGICITE_DONOR,
+    SOUL_OF_CHAOS,
+    SWITCH,
+    USA,
+)
+from lost_chapters.playerlog import PlayerLog, Privacy
+from lost_chapters.session import Lock, Session
+
+DATA = "FINAL FANTASY_Data"
+MODS = f"{DATA}/StreamingAssets/Magicite"
+MOD = f"{MODS}/SoulOfChaos"
+PLUGIN = "BepInEx/plugins/SoulOfChaos.dll"
+LOADER_FILES = {n: f"loader {n}".encode() for n in LOADER_MARKS} | {
+    "doorstop_config.ini": b"[General]",
+    "dotnet/a.dll": b"net",
+    MAGICITE_DONOR: b"blank",
+}
+WRITTEN = (  # by the loader and our plugins, in play
+    "BepInEx/interop/Game.dll",
+    "BepInEx/interop/Il2CppSystem.dll",
+    "BepInEx/interop/UnityEngine.UIModule.dll",
+    "BepInEx/interop/assembly-hash.txt",
+    "BepInEx/unity-libs/UnityEngine.dll",
+    "BepInEx/cache/chainloader_typeloader.dat",
+    "BepInEx/config/sonofskywalker3.ffpr.soulofchaos.cfg",
+    "BepInEx/LogOutput.log",
+    "BepInEx/LogOutput.1.log",
+    "preloader_20261224_161000_123.log",
+)
+
+
+class Killed(BaseException):
+    """Stands for the program being ended: nothing of ours may catch it."""
+
+
+class World:
+    """A game folder, and an installer whose build and loader are made up."""
+
+    def __init__(self, top: Path) -> None:
+        self.root = top / "game"
+        self.write("GameAssembly.dll", b"code")
+        self.write(
+            f"{DATA}/il2cpp_data/Metadata/global-metadata.dat",
+            b"meta\0Game.dll\0System.dll\0",
+        )
+        self.write(f"{DATA}/StreamingAssets/aa/a.bundle", b"bundle")
+        self.write("MicrosoftGame.Config", b"store")
+        payload = top / "payload"
+        payload.mkdir()
+        for name in ("SoulOfChaos.dll", "SaveRescue.dll", "ModSaves.dll"):
+            (payload / name).write_bytes(name.encode())
+        self.res = building.Resources(ROOT / "scripts", payload, top / "home")
+        self.commit("one")
+        self.files = {"a.json": b"1", "sub/b.png": b"2"}
+        self.builds = 0
+
+    def commit(self, name: str) -> None:
+        note = self.res.payload / state.BUILD_NOTE
+        note.write_text(json.dumps({"commit": name}), encoding="utf-8")
+
+    def write(self, name: str, content: bytes) -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    def read(self, name: str) -> bytes | None:
+        path = self.root / name
+        return path.read_bytes() if path.is_file() else None
+
+    def game(self) -> GameFolder:
+        return state.open_game(self.root, self.res)[0]
+
+    def tree(self, own: bool = False) -> dict[str, bytes | None]:
+        """Every file and folder; those of the installer's own folder only if asked."""
+        found = {}
+        for path in self.root.rglob("*"):
+            name = path.relative_to(self.root).as_posix()
+            if own or not name.startswith("LostChapters"):
+                found[name] = path.read_bytes() if path.is_file() else None
+        return found
+
+    def build(self, _res, _pack, _game, _languages, work: Path, *_: object) -> Path:
+        self.builds += 1
+        out = work / "SoulOfChaos"
+        for name, content in self.files.items():
+            (out / name).parent.mkdir(parents=True, exist_ok=True)
+            (out / name).write_bytes(content)
+        return out
+
+    def install(self, mod_saves: bool = False, **more: object) -> operations.Outcome:
+        languages = more.pop("languages", ())
+        return operations.install(
+            self.res, self.game(), SOUL_OF_CHAOS, languages, mod_saves, **more
+        )
+
+
+@pytest.fixture
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
+    made = World(tmp_path)
+    hashes = tuple(
+        sha256(made.root / n)
+        for n in (
+            "GameAssembly.dll",
+            f"{DATA}/il2cpp_data/Metadata/global-metadata.dat",
+        )
+    )
+    monkeypatch.setitem(FF1.builds, hashes, "test")
+    monkeypatch.setattr(operations, "build", made.build)
+    loader = (dict(LOADER_FILES), ["BepInEx/patchers"])
+    monkeypatch.setattr(operations, "loader_files", lambda *_: loader)
+    monkeypatch.setattr(operations, "check_roms", lambda *_: None)
+    monkeypatch.setattr(changes, "MOVE_PAUSE", 0)
+    return made
+
+
+def test_install_then_remove_everything_gives_the_first_game_back(world: World) -> None:
+    before = world.tree(own=True)
+    world.install(mod_saves=True)
+
+    assert world.read(f"{MOD}/sub/b.png") == b"2"
+    assert world.read(PLUGIN) == b"SoulOfChaos.dll"
+    assert world.read(SWITCH) == LOADER_FILES[SWITCH]
+    assert (world.root / "BepInEx/patchers").is_dir()
+    for written in WRITTEN:
+        world.write(written, b"written by the loader")
+
+    removing.remove_everything(world.game(), rescue_too=True, mod_saves_too=True)
+
+    assert world.tree(own=True) == before
+    assert not list(world.res.copies.glob("*"))
+
+
+def test_removing_the_pack_leaves_the_saves_plugin_and_its_loader(world: World) -> None:
+    world.install(mod_saves=True)
+    removing.remove(world.game(), SOUL_OF_CHAOS)
+
+    assert not (world.root / MODS).exists()
+    assert world.read(PLUGIN) is None
+    for name in ("SaveRescue.dll", "ModSaves.dll"):
+        assert world.read(f"BepInEx/plugins/{name}")
+    removing.remove_everything(world.game(), mod_saves_too=True)
+    assert world.read("BepInEx/plugins/SaveRescue.dll")
+    assert world.read(SWITCH)
+
+
+def test_an_update_takes_the_old_folder_away_and_keeps_what_the_player_put_there(
+    world: World,
+) -> None:
+    world.install()
+    world.write(f"{MOD}/mine.txt", b"mine")
+    world.write(f"{MOD}/a.json", b"changed by the player")
+    world.files = {"a.json": b"new", "c.json": b"3"}
+    world.commit("two")
+
+    done = world.install()
+
+    inside_mod = {n: c for n, c in world.tree().items() if n.startswith(f"{MOD}/")}
+    assert inside_mod == {f"{MOD}/a.json": b"new", f"{MOD}/c.json": b"3"}
+    kept = {p.name: p.read_bytes() for p in done.kept}
+    assert kept == {"mine.txt": b"mine", "a.json": b"changed by the player"}
+
+
+def test_a_cleanup_that_failed_is_finished_before_the_next_change(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _old_version(world)
+    world.write(f"{MOD}/mine.txt", b"mine")
+    game, real = world.game(), changes.move
+
+    def held(source: Path, target: Path) -> None:
+        if source.name == "mine.txt":
+            raise PermissionError("held open")
+        real(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(changes, "move", held)
+        done = operations.install(world.res, game, SOUL_OF_CHAOS, (), False)
+        assert [p.name for p in done.kept] == ["mine.txt"]
+        with pytest.raises(InstallError):  # still held: the next change does not begin
+            removing.remove(game, SOUL_OF_CHAOS)
+        with pytest.raises(InstallError):
+            changes.Change(game)
+    removing.remove(game, SOUL_OF_CHAOS)
+    assert [p.read_bytes() for p in world.root.glob("LostChapters/kept/**/mine.txt")]
+
+
+@pytest.mark.parametrize("unit", ["C:/out.txt", "../../out.txt"])
+def test_a_journal_cannot_lead_out_of_the_game(world: World, unit: str) -> None:
+    world.write("LostChapters/previous/0", b"x")
+    entry = {"name": unit, "new": False, "old": True, "keep": [""]}
+    for state_now in (changes.DONE, changes.CHANGING):
+        journal = {
+            "state": state_now,
+            "units": [entry],
+            "made": [],
+            "drop": [],
+            "time": "t",
+        }
+        world.write(f"LostChapters/{changes.JOURNAL}", json.dumps(journal).encode())
+        with pytest.raises(InstallError):
+            world.game()
+        assert world.read("LostChapters/previous/0") == b"x"
+
+
+def test_the_mod_is_built_again_only_when_something_changed(world: World) -> None:
+    world.install()
+    assert not world.install().built
+    world.write(PLUGIN, b"broken")
+    assert not operations.repair(world.res, world.game()).built
+    assert world.read(PLUGIN) == b"SoulOfChaos.dll"
+    assert world.builds == 1
+
+    (world.root / MOD / "a.json").unlink()
+    operations.repair(world.res, world.game())
+    assert world.builds == 2
+    world.install(languages=("de",))
+    assert world.builds == 3
+    assert operations.check(world.game()) == {}
+
+
+def _old_version(world: World) -> None:
+    world.install()
+    world.files = {"a.json": b"new"}
+    world.commit("two")
+
+
+def _remove(world: World) -> None:
+    removing.remove_everything(world.game(), rescue_too=True)
+
+
+def _update(world: World) -> None:
+    world.install()
+
+
+CASES = {
+    "install": (lambda _world: None, _update),
+    "update": (_old_version, _update),
+    "remove": (_old_version, _remove),
+}
+
+
+def _break_at(monkeypatch: pytest.MonkeyPatch, number: int, error: BaseException):
+    """The ``number``-th move or delete of a change stops with ``error``."""
+    count = [0]
+
+    def counted(real: Callable) -> Callable:
+        def run(*args: object) -> object:
+            count[0] += 1
+            if count[0] == number:
+                raise error
+            return real(*args)
+
+        return run
+
+    for name in ("move", "delete", "write_synced", "drop_folders"):
+        monkeypatch.setattr(changes, name, counted(getattr(changes, name)))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case", CASES)
+def test_a_failure_at_any_step_leaves_the_old_state(
+    world: World, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    prepare, act = CASES[case]
+    prepare(world)
+    before = world.tree(own=True)
+    for number in range(1, 60):
+        with monkeypatch.context() as patch:
+            _break_at(patch, number, OSError("the disk is gone"))
+            try:
+                act(world)
+            except (OSError, InstallError):
+                world.game()
+                assert world.tree(own=True) == before, number
+                continue
+        break
+    else:
+        pytest.fail("never got through")
+    assert number > 3
+    assert world.tree() != {k: v for k, v in before.items() if "LostCh" not in k}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case", CASES)
+def test_a_program_ended_at_any_step_is_put_right_at_the_next_start(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str
+) -> None:
+    """Ended at step ``number``, then ended again while putting it right, then left to finish."""
+    prepare, act = CASES[case]
+    prepare(world)
+    before, seen = world.tree(), []
+    places = {world.root: tmp_path / "s-game", world.res.home: tmp_path / "s-home"}
+    for place, start in places.items():
+        place.mkdir(exist_ok=True)
+        shutil.copytree(place, start)
+    for number in range(1, 60):
+        for place, start in places.items():
+            shutil.rmtree(place)
+            shutil.copytree(start, place)
+        with monkeypatch.context() as patch:
+            _break_at(patch, number, Killed())
+            try:
+                act(world)
+            except Killed:
+                pass
+            else:
+                break
+        with monkeypatch.context() as patch, contextlib.suppress(Killed):
+            _break_at(patch, 1 + number % 3, Killed())
+            world.game()
+        world.game()
+        assert not list(world.root.glob("LostChapters/[jps]*"))
+        seen.append(world.tree())
+    after = world.tree()
+    assert after != before
+    assert [t for t in seen if t not in (before, after)] == []
+    assert before in seen and after in seen
+
+
+def test_cancel_while_preparing_changes_nothing(world: World) -> None:
+    before = world.tree(own=True)
+    calls = [0]
+
+    def cancelled() -> None:
+        calls[0] += 1
+        if calls[0] > 5:
+            raise Cancelled("Cancelled.")
+
+    with pytest.raises(Cancelled):
+        world.install(run=operations.Run(cancelled=cancelled))
+    assert world.tree(own=True) == before
+
+
+def test_another_mod_keeps_the_loader(world: World) -> None:
+    world.install()
+    world.write(f"{MODS}/OtherMod/x.json", b"x")
+    removing.remove_everything(world.game(), rescue_too=True)
+    assert world.read(SWITCH) and world.read(f"{MODS}/OtherMod/x.json")
+    assert not (world.root / MOD).exists()
+
+
+def test_a_patcher_keeps_the_loader(world: World) -> None:
+    world.install()
+    world.write("BepInEx/patchers/deep/Other.dll", b"x")
+    done = removing.remove_everything(world.game(), rescue_too=True)
+    assert "Other.dll" in done.text
+    assert world.read(SWITCH) and world.read("BepInEx/patchers/deep/Other.dll")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "BepInEx/cache/mine.dat",
+        "BepInEx/interop/Mine.dll",
+        "BepInEx/interop/deep/UnityEngine.dll",
+        "BepInEx/unity-libs/UnityEngine.dll.bak",
+        "BepInEx/unity-libs/Game.dll",
+        "BepInEx/config/other.mod.cfg",
+        "BepInEx/LogOutput.old.log",
+        "BepInEx/ErrorLog-mine.log",
+        "dotnet/mine.txt",
+        "preloader_mine.log",
+    ],
+)
+def test_the_players_file_in_the_loaders_folders_stays_and_is_named(
+    world: World, name: str
+) -> None:
+    before = world.tree()
+    world.install()
+    for written in WRITTEN:
+        world.write(written, b"written by the loader")
+    world.write(name, b"of the player")
+    done = removing.remove_everything(world.game(), rescue_too=True)
+
+    left = {n: data for n, data in world.tree().items() if data is not None}
+    assert left == {n: d for n, d in before.items() if d is not None} | {
+        name: b"of the player"
+    }
+    if "/" in name:  # one loose in the game's own folder is nobody's business
+        assert name in done.text
+
+
+def test_a_loader_that_was_there_is_not_ours(world: World) -> None:
+    for name, content in LOADER_FILES.items():
+        world.write(name, content)
+    world.write("dotnet/a.dll", b"another build of it")
+    world.write(MAGICITE_DONOR, b"of Magicite's release")
+    before = world.tree(own=True)
+    world.install()
+    assert world.read(MAGICITE_DONOR) == b"of Magicite's release"
+    assert world.read("dotnet/a.dll") == b"net"
+    removing.remove_everything(world.game(), rescue_too=True)
+    after = world.tree(own=True)
+    assert {k: v for k, v in after.items() if v is not None} == {
+        k: v for k, v in before.items() if v is not None
+    }
+
+
+def test_another_version_of_the_loader_is_refused(world: World) -> None:
+    world.write(LOADER_MARKS[1], b"BepInEx 5")
+    before = world.tree(own=True)
+    with pytest.raises(InstallError, match="another mod loader"):
+        world.install()
+    assert world.tree(own=True) == before
+
+
+def test_a_mod_put_there_by_hand_is_kept_aside(world: World) -> None:
+    world.write(f"{MOD}/old.json", b"old")
+    world.write("BepInEx/plugins/sub/SoulOfChaos.dll", b"old plugin")
+    done = world.install()
+    assert world.read(f"{MOD}/old.json") is None
+    assert world.read("BepInEx/plugins/sub/SoulOfChaos.dll") is None
+    names = {p.name for k in done.kept for p in [k, *k.rglob("*")] if p.is_file()}
+    assert names == {"old.json", "SoulOfChaos.dll"}
+
+
+def test_a_damaged_original_stops_the_removal(world: World) -> None:
+    world.write("dotnet/a.dll", b"another build of it")
+    world.install()
+    for top in (world.root / "LostChapters", world.res.copies):
+        for path in top.rglob("originals/**/a.dll"):
+            path.write_bytes(b"damaged")
+    before = world.tree(own=True)
+    with pytest.raises(InstallError, match="saved copy"):
+        removing.remove_everything(world.game(), rescue_too=True)
+    assert world.tree(own=True) == before
+
+
+def test_lost_records_come_back_from_the_second_copy(world: World) -> None:
+    world.install()
+    shutil.rmtree(world.root / "LostChapters")
+    assert set(world.game().parts()) == {"loader", "save-rescue", "soul-of-chaos"}
+
+    shutil.rmtree(world.root / "LostChapters")  # the game installed afresh
+    for name in ("BepInEx", "dotnet", MODS):
+        shutil.rmtree(world.root / name)
+    for name in (SWITCH, "doorstop_config.ini"):
+        (world.root / name).unlink()
+    assert world.game().parts() == []
+
+
+def test_which_copies_are_allowed(world: World) -> None:
+    (world.root / "MicrosoftGame.Config").unlink()
+    with pytest.raises(InstallError, match="never tested"):
+        world.install()
+    preflight.check_allowed(world.game(), SOUL_OF_CHAOS, accept_untested=True)
+    world.write("GameAssembly.dll", b"an update")
+    preflight.check_allowed(world.game(), SOUL_OF_CHAOS, accept_untested=True)
+    world.write("MicrosoftGame.Config", b"store")
+    with pytest.raises(InstallError, match="not known"):
+        world.install(accept_untested=True)
+
+
+def test_a_pack_comes_out_after_a_game_update(world: World) -> None:
+    world.install()
+    world.write("GameAssembly.dll", b"an update")
+    removing.remove(world.game(), SOUL_OF_CHAOS)
+    assert not (world.root / MOD).exists()
+
+
+@pytest.mark.parametrize(
+    ("languages", "roms"),
+    [((), [USA]), (("de", "es"), [USA, EUROPE]), (("fr", "ja"), [USA, EUROPE, JAPAN])],
+)
+def test_which_roms_the_languages_need(languages: tuple[str, ...], roms: list) -> None:
+    assert building.needed_roms(SOUL_OF_CHAOS, languages) == roms
+
+
+def test_a_wrong_rom_is_named(tmp_path: Path) -> None:
+    rom = tmp_path / "x.gba"
+    rom.write_bytes(b"no rom")
+    assert USA.sha1 in (building.check_rom(rom, USA) or "")
+    assert "packed" in (building.check_rom(rom.rename(tmp_path / "x.zip"), USA) or "")
+
+
+@pytest.mark.parametrize("name", ["../x", "a//b", "C:/x", "a\\b", "aux.txt", "a. /b"])
+def test_names_that_lead_elsewhere_are_refused(tmp_path: Path, name: str) -> None:
+    with pytest.raises(InstallError):
+        inside(tmp_path, name)
+
+
+def test_the_log_and_the_report_do_not_name_the_player(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("USERNAME", "Firiona")
+    monkeypatch.setenv("USERPROFILE", r"C:\Users\Fi")
+    monkeypatch.setenv("COMPUTERNAME", "VIE-PC")
+    world.write("BepInEx/LogOutput.log", rb"at C:\Users\Firiona\x on VIE-PC by Fi.")
+    session = Session(world.res)
+    session.set_rom("ff12_gba_us", tmp_path / "Secret Folder" / "My Dawn.gba")
+    session.open(world.root)
+
+    def fail() -> operations.Outcome:
+        rom = session.res.roms["ff12_gba_us"]
+        raise InstallError(f"{rom} and {rom.name} of Firiona, me@mail.example")
+
+    session.do("test", fail)
+    text = session.report()
+    session.close()
+    for word in (
+        "Firiona",
+        "VIE-PC",
+        "Secret Folder",
+        "My Dawn",
+        "me@mail",
+        str(tmp_path),
+    ):
+        assert word not in text
+    assert "by <user>." in text
+    assert "RESULT test: refused" in text
+    assert "GameAssembly.dll " + sha256(world.root / "GameAssembly.dll") in text
+
+
+def test_the_log_keeps_three_runs(tmp_path: Path) -> None:
+    for _ in range(5):
+        PlayerLog(tmp_path, Privacy()).close()
+    text = (tmp_path / "installer-log.txt").read_text(encoding="utf-8")
+    assert text.count("=====\n") == 3
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a Windows lock")
+def test_a_second_copy_does_not_get_the_lock() -> None:
+    first = Lock("Local\\LostChaptersTest")
+    assert first.held and not Lock("Local\\LostChaptersTest").held
+    first.release()
+    again = Lock("Local\\LostChaptersTest")
+    assert again.held
+    again.release()
+
+
+# --- the package ---------------------------------------------------------------------------------------------
+
+
+def loader_payload(payload: Path, files: dict[str, bytes]) -> None:
+    for name, data in files.items():
+        path = payload / "loader" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    note = {
+        "files": {n: check_package.sha256(d) for n, d in files.items()},
+        "folders": ["BepInEx/patchers"],
+    }
+    (payload / "loader.json").write_text(json.dumps(note), encoding="utf-8")
+
+
+def test_the_loader_comes_from_the_package_and_only_whole(tmp_path: Path) -> None:
+    files = {n: n.encode() for n in LOADER_NEEDED}
+    loader_payload(tmp_path, files)
+    assert building.loader_files(tmp_path) == (files, ["BepInEx/patchers"])
+
+    (tmp_path / "loader" / SWITCH).write_bytes(b"another")
+    with pytest.raises(InstallError, match="missing or changed"):
+        building.loader_files(tmp_path)
+
+    loader_payload(tmp_path, {n: d for n, d in files.items() if n != MAGICITE_DONOR})
+    with pytest.raises(InstallError, match="Magicite.bundle"):
+        building.loader_files(tmp_path)
+
+
+@pytest.fixture
+def package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder of a finished package with nothing wrong in it."""
+    monkeypatch.setattr(script_list, "listed", lambda: ["a.py"])
+    top = tmp_path / "package"
+    payload = top / "_internal" / "payload"
+    loader_payload(payload, {SWITCH: b"loader"})
+    for name in ("build.json", "SoulOfChaos.dll", "SaveRescue.dll", "ModSaves.dll"):
+        (payload / name).write_bytes(b"own")
+    (top / "_internal" / "scripts").mkdir()
+    (top / "_internal" / "scripts" / "a.py").write_text("import json", encoding="utf-8")
+    (top / "LostChapters.exe").write_bytes(b"\x04json")
+    for name in check_package.NEEDED_NOTICES:
+        path = top / "notices" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("notice", encoding="utf-8")
+    (top / check_package.OWN_LICENCE).write_text("licence", encoding="utf-8")
+    assert check_package.problems(top) == []
+    return top
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "problem"),
+    [
+        ("_internal/fmod.dll", b"x", "must not be shipped"),
+        ("_internal/scripts/tests/b.py", b"", "not on the list"),
+        ("_internal/scripts/a.py", b"import urllib.request", "can go online"),
+        ("_internal/payload/more.dll", b"x", "not expected"),
+        ("_internal/payload/loader/winhttp.dll", b"x", "not what its list says"),
+        ("_internal/x.dat", b"12" + check_package.ROM_LOGO, "Game Boy Advance ROM"),
+        ("_internal/game.gba", b"x", "looks like a ROM"),
+        ("_internal/x.dat", b"UnityFS\x00abc", "bundle of a Unity game"),
+        ("_internal/logo.png", b"x", "picture"),
+        ("_internal/x.dll", rb"D:\Personal\X\a.pdb", "path of the machine"),
+        ("LostChapters.exe", b"\x0eurllib.request", "can go online"),
+        ("_internal/x.dat", b"a file of the game" * 9, "is the game's"),
+    ],
+)
+def test_the_package_is_refused_with(
+    package: Path, tmp_path: Path, name: str, data: bytes, problem: str
+) -> None:
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "a.bundle").write_bytes(b"a file of the game" * 9)
+    path = package / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    found = check_package.problems(package, game)
+    assert found
+    assert all(name.removeprefix("_internal/") in f or "program" in f for f in found)
+    assert any(problem in f for f in found)
+
+
+def test_the_package_needs_its_notices(package: Path) -> None:
+    (package / "notices" / "BepInEx-LICENSE.txt").unlink()
+    (package / check_package.OWN_LICENCE).unlink()
+    assert check_package.problems(package) == [
+        "notices/BepInEx-LICENSE.txt: missing",
+        "LICENSE.txt: missing",
+    ]
