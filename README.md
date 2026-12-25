@@ -239,12 +239,13 @@ Soul of Chaos is only the first one. I want to restore as many lost chapters as 
 Fantasy Pixel Remaster. I've already started on Soul of Rebirth for FF2. After that, what would you most
 like to see?
 
-- FF1: the Labyrinth of Time (PSP)
-- FF2: the Arcane Labyrinth (PSP)
-- FF3: the extras from the DS version
+- FF3: the secret cave and the Iron Giant (DS)
 - FF4: the Cave of Trials and the Lunar Ruins (GBA)
-- FF5: the Sealed Temple and the four extra jobs (GBA)
+- FF5: the Sealed Temple (GBA)
 - FF6: the Dragons' Den and the Soul Shrine (GBA)
+
+The two PSP labyrinths (FF1 and FF2) and FF5's four extra jobs look much harder, and I don't know yet if
+they can be done. If one of those is your pick, tell me anyway.
 
 Reply with your pick, or with something I've missed. I can't promise all of them will work out, but your
 votes will help me decide what to try first.
