@@ -16,6 +16,7 @@ PACKAGING = ROOT / "installer" / "packaging"
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "installer"), str(PACKAGING)]
 
 import check_package
+import package as package_script
 import script_list
 from lost_chapters import building, changes, operations, preflight, removing, state
 from lost_chapters.gamefiles import Cancelled, GameFolder, InstallError, inside, sha256
@@ -168,6 +169,22 @@ def test_removing_the_pack_leaves_the_saves_plugin_and_its_loader(world: World) 
     removing.remove_everything(world.game(), mod_saves_too=True)
     assert world.read("BepInEx/plugins/SaveRescue.dll")
     assert world.read(SWITCH)
+
+
+def test_mod_saves_put_there_by_the_player_stays_theirs(world: World) -> None:
+    name = "BepInEx/plugins/ModSaves.dll"
+    world.write(name, b"the released file, built another time")
+    before = world.tree()
+    world.install(mod_saves=True)
+
+    assert world.read(name) == before[name]
+    assert operations.check(world.game()) == {}
+    world.write(PLUGIN, b"broken")
+    operations.repair(world.res, world.game())
+    assert world.read(PLUGIN) == b"SoulOfChaos.dll"
+    assert world.read(name) == before[name]
+    removing.remove_everything(world.game(), rescue_too=True, mod_saves_too=True)
+    assert world.read(name) == before[name]
 
 
 def test_an_update_takes_the_old_folder_away_and_keeps_what_the_player_put_there(
@@ -635,6 +652,16 @@ def test_the_package_is_refused_with(
     assert found
     assert all(name.removeprefix("_internal/") in f or "program" in f for f in found)
     assert any(problem in f for f in found)
+
+
+@pytest.mark.parametrize("answers", [("another", ""), (None, " M src/a.cs")])
+def test_mod_saves_is_built_only_from_its_released_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answers: tuple[str | None, str]
+) -> None:
+    said = iter((answers[0] or package_script.MOD_SAVES_COMMIT, answers[1]))
+    monkeypatch.setattr(package_script, "git", lambda *_, **__: next(said))
+    with pytest.raises(SystemExit, match="is not Mod Saves"):
+        package_script.mod_saves(tmp_path, tmp_path, tmp_path)
 
 
 def test_the_package_needs_its_notices(package: Path) -> None:

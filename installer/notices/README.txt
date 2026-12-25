@@ -82,3 +82,12 @@ PyInstaller's starter, copyright PyInstaller Development Team
 
 The Python packages are in the folder python, each with its own licence: UnityPy and its parts tpk_ar, etcpak,
 texture2ddecoder, astc_encoder_py, archspec, attrs, brotli, fsspec, lz4, and NumPy, Pillow and filelock.
+
+Pillow and NumPy bring libraries of their own, whose licences are in those two folders. Two of them ask for these words:
+    Portions of this software are copyright (c) 1996-2026 The FreeType Project (https://freetype.org).
+    All rights reserved.
+    This software is based in part on the work of the Independent JPEG Group.
+
+Microsoft Visual C++ runtime (VCRUNTIME140.dll, VCRUNTIME140_1.dll and the files named MSVCP140)
+    Copyright Microsoft Corporation. Unchanged, as they come with Python, Pillow and NumPy, under Microsoft's terms for
+    the files it allows to be given out with a program.

@@ -50,10 +50,6 @@ MACHINE_WIDE = re.compile(
     rb"[a-z]\x00:\x00[\\/]\x00p\x00e\x00r\x00s\x00o\x00n\x00a\x00l\x00", re.IGNORECASE
 )
 GOES_ONLINE = ("ssl", "_ssl", "http.client", "urllib.request", "requests", "ftplib")
-# the released Mod Saves 0.1.0, already public, names the folder it was built in
-AS_RELEASED = {
-    MOD_SAVES: "9637b7086bc346cae57100d61556098fb13ec50843c52db99f7ae6fa8bc47d0a"
-}
 SMALL = 64  # bytes; a shorter file can be the same by chance
 NEEDED_NOTICES = (
     *("README.txt", "BepInEx-LICENSE.txt", "UnityDoorstop-LICENSE.txt"),
@@ -100,8 +96,6 @@ def by_content(name: str, data: bytes, mine: list[bytes]) -> Iterator[str]:
         yield "holds a Game Boy Advance ROM"
     if data.startswith(UNITY) and name != OWN_BUNDLE:
         yield "is a bundle of a Unity game"
-    if AS_RELEASED.get(Path(name).name) == sha256(data):
-        return
     if found := MACHINE.search(data) or MACHINE_WIDE.search(data):
         yield f"holds a path of the machine it was made on ({found.group()!r})"
     low = data.lower()

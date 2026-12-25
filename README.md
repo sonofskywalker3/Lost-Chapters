@@ -124,15 +124,18 @@ you would rather not run a program from a stranger, all the source is here and y
 
 ### Run it from source
 
-You need [uv](https://docs.astral.sh/uv/), the .NET SDK, and a FINAL FANTASY that you have started once with
-BepInEx in it, because the plugins are built against files BepInEx makes there. Put these two downloads, as
-they are, into one folder: `BepInEx-Unity.IL2CPP-win-x64-6.0.0-pre.2.zip` and `Magicite-2-2-0.zip`. You also
-need the zip of Mod Saves 0.1.0. Then, in PowerShell, in the folder with the source:
+You need [uv](https://docs.astral.sh/uv/), git, the .NET SDK, and a FINAL FANTASY that you have started
+once with BepInEx in it, because the plugins are built against files BepInEx makes there. Put these two
+downloads, as they are, into one folder: `BepInEx-Unity.IL2CPP-win-x64-6.0.0-pre.2.zip` and
+`Magicite-2-2-0.zip`. Mod Saves is built from its own source, which the second and third line fetch. In
+PowerShell, in the folder with the source:
 
 ```
 $env:GameDir = "<your game's folder>"
+git clone https://github.com/sonofskywalker3/FFPR-ModSaves ../FFPR-ModSaves
+git -C ../FFPR-ModSaves checkout d8be803c02f1f5c55d8083032221bfae88f175da
 uv sync
-uv run python installer/packaging/package.py --payload-only --loader <folder with the two zips> --mod-saves <the Mod Saves zip>
+uv run python installer/packaging/package.py --payload-only --loader <folder with the two zips> --mod-saves ../FFPR-ModSaves
 uv run python installer/LostChapters.py
 ```
 
@@ -237,8 +240,11 @@ thrilled, and you'd get full credit for your work.
 ## Credits
 
 - [BepInEx](https://github.com/BepInEx/BepInEx) (LGPL-2.1),
-  [Il2CppInterop](https://github.com/BepInEx/Il2CppInterop) (LGPL-3.0) and
-  [Harmony](https://github.com/pardeike/Harmony) (MIT), which every Pixel Remaster plugin stands on.
+  [Il2CppInterop](https://github.com/BepInEx/Il2CppInterop) (LGPL-3.0),
+  [Harmony](https://github.com/pardeike/Harmony) (MIT), which every Pixel Remaster plugin stands on, and
+  [UnityDoorstop](https://github.com/NeighTools/UnityDoorstop) (LGPL-2.1), which starts BepInEx. They come
+  unchanged. The source of the three LGPL ones, in the exact versions I ship, is beside each
+  [release](https://github.com/sonofskywalker3/Lost-Chapters/releases).
 - [Magicite](https://github.com/Silvris/Magicite) and [Syldra](https://github.com/Silvris/Syldra) by
   Silvris (MIT), which load the new content.
 - [Job Fair](https://github.com/IXTLIA/Job-Fair) by IXTLIA (MIT, copyright 2026): parts of the installer's

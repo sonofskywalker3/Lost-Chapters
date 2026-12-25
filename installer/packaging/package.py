@@ -1,11 +1,11 @@
 """Makes the package players download: LostChapters-<version>.zip and SHA256SUMS.txt, in installer/packaging/out.
 
-    uv run python installer/packaging/package.py --loader <folder with the two release zips> --mod-saves <its zip>
+    uv run python installer/packaging/package.py --loader <folder with the two release zips> --mod-saves <its source>
         --game <a copy of the game, for the check> [--proven] [--payload-only]
 
-The loader's zips and Mod Saves are taken only when their SHA-256 is the one written down here and in packs.py; the
-names to look for are the releases' own. Building the plugins needs a game with BepInEx (each plugin's .csproj
-says how). ``--payload-only`` stops when installer/packaging/out/payload is there, which is what the program needs
+The loader's zips are taken only when their SHA-256 is the one written down in packs.py; the names to look for are
+the releases' own. Mod Saves is built here like our plugins, from a clone of its repo at the commit its release 0.1.0
+was built from. Building needs a game with BepInEx (each plugin's .csproj says how). ``--payload-only`` stops when installer/packaging/out/payload is there, which is what the program needs
 to run from source.
 """
 
@@ -41,7 +41,8 @@ OUT = HERE / "out"
 NOTICES = ROOT / "installer" / "notices"
 NAME = "LostChapters"
 SOURCES = ("installer", "scripts", "plugins")  # what the package is made of
-MOD_SAVES_SHA256 = "dd7d2ec2ac6fec30fb761f7678f9a8cfcd14ad0012483c05d64804eed1e99617"
+# github.com/sonofskywalker3/FFPR-ModSaves: the released ModSaves.dll 0.1.0 names this commit in itself
+MOD_SAVES_COMMIT = "d8be803c02f1f5c55d8083032221bfae88f175da"
 PYINSTALLER = "pyinstaller==6.22.3"
 # not needed, and kept out so that the program cannot go online and carries no OpenSSL
 LEFT_OUT = (
@@ -66,9 +67,9 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def git(*args: str) -> str:
+def git(*args: str, cwd: Path = ROOT) -> str:
     done = subprocess.run(
-        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
     )
     return done.stdout.strip()
 
@@ -126,11 +127,11 @@ def loader(archives: Path, payload: Path) -> None:
     (payload / LOADER_NOTE).write_text(json.dumps(note, indent=1), encoding="utf-8")
 
 
-def plugin(project: str, name: str, payload: Path, work: Path) -> None:
-    out = work / project
+def plugin(project: Path, name: str, payload: Path, work: Path) -> None:
+    out = work / project.name
     subprocess.run(
         [
-            *("dotnet", "build", ROOT / "plugins" / project, "-c", "Release"),
+            *("dotnet", "build", project, "-c", "Release"),
             *("-p:DebugType=none", "-o", out, "--nologo", "-v", "q"),
         ],
         check=True,
@@ -138,11 +139,11 @@ def plugin(project: str, name: str, payload: Path, work: Path) -> None:
     shutil.copyfile(out / name, payload / name)
 
 
-def mod_saves(archive: Path, payload: Path) -> None:
-    if sha256(archive.read_bytes()) != MOD_SAVES_SHA256:
-        raise SystemExit(f"{archive.name} is not the released Mod Saves 0.1.0")
-    with zipfile.ZipFile(archive) as packed:
-        write(payload / MOD_SAVES, packed.read(f"BepInEx/plugins/{MOD_SAVES}"))
+def mod_saves(source: Path, payload: Path, work: Path) -> None:
+    at = git("rev-parse", "HEAD", cwd=source)
+    if at != MOD_SAVES_COMMIT or git("status", "--porcelain", cwd=source):
+        raise SystemExit(f"{source} is not Mod Saves at {MOD_SAVES_COMMIT}, unchanged")
+    plugin(source / "src" / "ModSaves", MOD_SAVES, payload, work)
 
 
 def make_payload(args: argparse.Namespace, source: str, payload: Path) -> None:
@@ -151,8 +152,9 @@ def make_payload(args: argparse.Namespace, source: str, payload: Path) -> None:
     loader(args.loader, payload)
     for pack in PACKS.values():
         for name in (pack.plugin, pack.rescue):
-            plugin(name.removesuffix(".dll"), name, payload, work)
-    mod_saves(args.mod_saves, payload)
+            project = ROOT / "plugins" / name.removesuffix(".dll")
+            plugin(project, name, payload, work)
+    mod_saves(args.mod_saves, payload, work)
     note = {"commit": source, "version": VERSION, "proven": args.proven}
     (payload / BUILD_NOTE).write_text(json.dumps(note), encoding="utf-8")
 
