@@ -1811,13 +1811,17 @@ class Thing:
 def npc_values(t: Thing) -> dict[str, Any]:
     """An NPC's look as its map entity's properties. FF1 PR turns an NPC to the party when it is
     spoken to only if ``eye_contact`` is set (FieldNonPlayer.TakeAction, 1.2.1.0; ``turn_around``
-    is whether it turns back afterwards)."""
-    return {
+    is whether it turns back afterwards). One with nothing to say has no action, as FF1 PR's own:
+    the copied NPC's action runs a script, and there is none to run."""
+    values = {
         "asset_id": t.asset,
         "direction": t.direction,
         "message_key": "",
         "eye_contact": not t.held,
     }
+    if not t.script:
+        values["action_id"] = soc_events.NO_ACTION
+    return values
 
 
 def sprite_changes(init: list[dict[str, Any]]) -> dict[int, tuple[int, int]]:

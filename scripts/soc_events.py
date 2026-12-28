@@ -392,6 +392,7 @@ def locked_door_template(export: Path) -> dict[str, Any]:
 
 
 NO_ACTION = 0  # an object's action_id / interactive_icon_type: none
+RUN_SCRIPT, TALK = 2, 4  # an object's action_id: run its script, or say its message
 
 
 def blocker(

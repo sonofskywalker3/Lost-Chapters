@@ -1581,6 +1581,30 @@ def test_lock_cells_are_the_statue_and_its_blocks() -> None:
     ]
 
 
+def test_an_entrance_statue_says_its_line_when_talked_to() -> None:
+    import soc_dungeon
+    import soc_npcs
+
+    # the NPC the build copies runs a script of its own when talked to
+    template = {
+        "properties": [
+            {"name": "entity_id", "value": 3},
+            {"name": "action_id", "value": soc_dungeon.NPC_RUN_SCRIPT},
+            {"name": "script_id", "value": 77},
+            {"name": "message_key", "value": "MSG_OTHER"},
+        ]
+    }
+    statue = {"x": 11, "y": 6, "sprite": next(iter(soc_npcs.SPRITES))}
+    for d in soc_dungeon.DUNGEONS:
+        built = soc_dungeon.statue_npc(template, statue, 16, d)
+        assert {p["name"]: p["value"] for p in built["properties"]} == {
+            "entity_id": 16,
+            "action_id": soc_dungeon.NPC_TALK,
+            "script_id": 0,
+            "message_key": d.statue_key,
+        }
+
+
 def test_gba_dialogue_becomes_pr_text_boxes() -> None:
     import soc_events
 
@@ -7657,3 +7681,64 @@ def test_the_built_files_are_counted_by_kind_and_compared(tmp_path: Path) -> Non
     lost = " ".join(soc_counts.loose_ends(out))
     for name in ("Map_x_soc01.png", "Map_x_2/collision", "sc_map_x_2", "Default_00"):
         assert name in lost
+
+
+def test_no_built_object_names_a_script_a_line_or_a_row_that_is_not_there(
+    tmp_path: Path,
+) -> None:
+    import soc_dungeon
+
+    files, export = tmp_path / "mod", tmp_path / "export"
+    for folder, script, key in ((export, 1, "MSG_GAME"), (files, 2001, "MSG_SOC")):
+        master = folder / soc_build.MASTER_DIR
+        master.mkdir(parents=True)
+        (master / "script.csv").write_text(f"id,script_name\n{script},sc_a\n")
+        (folder / "message").mkdir()
+        (folder / "message/system_en.txt").write_text(f"{key}\tA line\n")
+    run, talk = soc_dungeon.NPC_RUN_SCRIPT, soc_dungeon.NPC_TALK
+    objects = [
+        # (action, script, line)
+        (run, 1, ""),
+        (run, 2001, ""),
+        (talk, 0, "MSG_GAME"),
+        (talk, 0, "MSG_SOC"),
+        (0, 0, ""),
+        (run, 0, "MSG_SOC"),
+        (run, 2002, ""),
+        (talk, 0, "MSG_LOST"),
+        (talk, 0, ""),
+    ]
+    names = ("action_id", "script_id", "message_key")
+    built = [
+        {
+            "id": n,
+            "name": "Soc",
+            "properties": [
+                {"name": k, "value": v} for k, v in zip(names, o, strict=True)
+            ],
+        }
+        for n, o in enumerate(objects)
+    ]
+    (files / "map_x").mkdir()
+    (files / "map_x/ev_a.json").write_text(json.dumps({"layers": [{"objects": built}]}))
+    assert [
+        fault.partition(": Soc ")[2]
+        for fault in soc_counts.loose_objects(files, export)
+    ] == [
+        "(5) is to run a script and has none",
+        "(6) names script_id 2002, which is no row of script.csv",
+        "(7) says MSG_LOST, which is in no text file",
+        "(8) is to say a line and has none",
+    ]
+
+
+def test_someone_with_nothing_to_say_has_no_action() -> None:
+    import soc_events
+    import soc_npcs
+
+    silent, talker = (
+        soc_npcs.Thing(soc_npcs.OBJ_NPC, 1, 1, 24, script, False, 4)
+        for script in ("", "sc_soc_ev_1")
+    )
+    assert soc_npcs.npc_values(silent)["action_id"] == soc_events.NO_ACTION
+    assert "action_id" not in soc_npcs.npc_values(talker)  # it keeps the copied one's

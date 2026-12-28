@@ -13,7 +13,7 @@ The first pack is **Soul of Chaos** for FINAL FANTASY. It is a beta.
 
 | Pack | Game | Taken from | Version |
 | --- | --- | --- | --- |
-| Soul of Chaos | FINAL FANTASY (I) | Dawn of Souls, Game Boy Advance | 0.1.0 beta |
+| Soul of Chaos | FINAL FANTASY (I) | Dawn of Souls, Game Boy Advance | 0.1.1 beta |
 
 There is no game content in this download. The installer reads your own copy of the Pixel Remaster
 and your own copy of Dawn of Souls, and builds the pack on your computer from those.
@@ -75,6 +75,9 @@ playable, and a message in the game will tell you so. Either way, please send me
 what worked and what didn't, and it's how I can fix a version of the game I can't run myself. Back up
 your saves first.
 
+One player has run 0.1.0 on a Steam copy (game version 1.2.0). It installed, the game started with it, and they
+played as far as the entrance of the first dungeon. That's all I know about Steam so far.
+
 The installer finds a Steam copy too, but asks you to tick a box first, because I have never tested it
 there. It also copies your Steam saves to `%LOCALAPPDATA%\LostChapters\save-backups` before it changes anything.
 
@@ -85,7 +88,7 @@ This is for the PC version only. It does not work on Switch or any other console
 ## Install
 
 1. **Back up your saves.** See [Saves](#saves).
-2. Download `LostChapters-0.1.0.zip` (about 71 MB) from
+2. Download `LostChapters-0.1.1.zip` (about 71 MB) from
    [Releases](https://github.com/sonofskywalker3/Lost-Chapters/releases) and unpack it into a folder of its own.
 3. Close the game and start `LostChapters.exe`. Windows will probably warn you: see
    [The Windows warning](#the-windows-warning).
@@ -114,7 +117,7 @@ Windows may show a blue box saying it protected your PC from an unknown publishe
 have the file I published, open PowerShell in the folder with the zip and run
 
 ```
-Get-FileHash .\LostChapters-0.1.0.zip
+Get-FileHash .\LostChapters-0.1.1.zip
 ```
 
 It should show the SHA-256 in the notes of [the release](https://github.com/sonofskywalker3/Lost-Chapters/releases) you downloaded.
@@ -231,7 +234,8 @@ What it hasn't had is a person playing it through. I'm only just starting to pla
 tell you how all of it feels just yet, but so far it's just like I remember. Tell me anything that feels
 off to you in the comments/issues.
 
-All of this was on the Microsoft Store version, 1.2.1.0. Not tested: Steam, Steam Deck, Linux.
+All of this was on the Microsoft Store version, 1.2.1.0. On Steam, one player got as far as the entrance of the
+first dungeon with 0.1.0, and nothing past that has been tried. Not tested at all: Steam Deck, Linux.
 
 Known problems are listed in the notes of each [release](https://github.com/sonofskywalker3/Lost-Chapters/releases).
 
@@ -266,6 +270,13 @@ does it, in [ART-SOURCES.md](ART-SOURCES.md).
 I use AI only for art I need and can't make myself. I'm not an artist, and this is a free project with
 no income, so I can't pay one. I would rather have a pixel artist's work. If you are an artist and would like to replace any of it, I'd be
 thrilled, and you'd get full credit for your work.
+
+## Thanks
+
+Lost Chapters gets better every time someone tries it and tells me what went wrong. Thank you!
+
+- **Yosituna**: tried the first beta on Steam, found the freeze at the Lich statue in the entrance of Earthgift
+  Shrine, and sent the log that led me straight to the fix in 0.1.1.
 
 ## Credits
 

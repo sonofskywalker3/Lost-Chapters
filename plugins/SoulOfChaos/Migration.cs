@@ -92,9 +92,15 @@ internal static class Migration
             DungeonData? d = visit == null ? null : Visits.Dungeon(visit.Dungeon);
             // a visit in progress, and the save on one of its dungeon's maps other than the entrance
             bool onFloor = d != null && map != d.Entrance && Visits.DungeonOf(map) == d.Index;
-            if (FlagMigration.Run(new Bits(s), plan, onFloor))
+            string? found = FlagMigration.Run(new Bits(s), plan, onFloor) switch
             {
-                Plugin.Log.LogInfo($"migration: a save from before the flags moved, now moved (map {map}, on a visit's floor: {onFloor})");
+                MigrationResult.Moved => "a save from before the flags moved, now moved",
+                MigrationResult.NothingToMove => "a save with none of the mod's old flags, nothing to move",
+                _ => null,
+            };
+            if (found != null)
+            {
+                Plugin.Log.LogInfo($"migration: {found} (map {map}, on a visit's floor: {onFloor})");
             }
         }
         catch (Exception e)

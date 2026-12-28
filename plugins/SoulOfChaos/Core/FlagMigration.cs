@@ -25,6 +25,16 @@ public sealed record MigrationPlan(
     IReadOnlyList<int> OldWhisperwindChests
 );
 
+/// <summary>What <see cref="FlagMigration.Run"/> found.</summary>
+public enum MigrationResult
+{
+    /// <summary>In the new layout already.</summary>
+    AlreadyNew,
+    /// <summary>It held nothing of the old layout (a new game's first save, or one from before the mod): marked only.</summary>
+    NothingToMove,
+    Moved,
+}
+
 /// <summary>
 /// Moves a save made before 2026-11-30 into the mod's new flag layout, once. The old layout kept the
 /// mod's scenario flags at 800-1023, where 901-927 are also FF1 PR's world-map place flags, and four
@@ -45,18 +55,22 @@ public static class FlagMigration
 {
     public const int Always = -1;
 
-    /// <summary>Migrates if needed; true when it did. <paramref name="onVisitFloor"/>: the save is on a
+    /// <summary>Migrates if needed, and says what it found. <paramref name="onVisitFloor"/>: the save is on a
     /// floor (not the entrance) of a visit in progress.</summary>
-    public static bool Run(IFlagBits f, MigrationPlan p, bool onVisitFloor)
+    public static MigrationResult Run(IFlagBits f, MigrationPlan p, bool onVisitFloor)
     {
         if (f.Scenario(p.LayoutFlag) != 0)
         {
-            return false;
+            return MigrationResult.AlreadyNew;
         }
         bool whisperwindTouched = p.OldWhisperwindChests.Any(b => f.Treasure(b) != 0);
+        bool Shared(int old) => old >= p.SharedFirst && old <= p.SharedLast;
+        bool held = whisperwindTouched
+            || p.ScenarioMoves.Any(m => (onVisitFloor || !Shared(m.Old)) && f.Scenario(m.Old) != 0)
+            || (onVisitFloor && p.ChestMoves.Any(m => f.Treasure(m.Old) != 0));
         foreach (var (old, @new) in p.ScenarioMoves)
         {
-            if (old >= p.SharedFirst && old <= p.SharedLast)
+            if (Shared(old))
             {
                 if (onVisitFloor)
                 {
@@ -85,6 +99,6 @@ public static class FlagMigration
             }
         }
         f.SetScenario(p.LayoutFlag, 1);
-        return true;
+        return held ? MigrationResult.Moved : MigrationResult.NothingToMove;
     }
 }

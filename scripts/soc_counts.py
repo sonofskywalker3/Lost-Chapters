@@ -4,7 +4,8 @@
 maps, the ROM extract's lists, the export's key lists), not from what the builders returned, how many of
 each kind there must be. ``loose_ends`` finds what the mod names and does not hold: a key, a table's
 script or sprite, a map's tile picture, an animation's frame. ``check`` runs both on the finished folder,
-before it replaces the last build.
+before it replaces the last build, and ``loose_objects`` looks there for people and things on the maps that
+name a script, a line or a row neither the mod nor the game has.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import soc_backgrounds
+import soc_events
 import soc_fieldsprites
 import soc_inputs
 import soc_monsters
@@ -286,6 +288,70 @@ def loose_ends(files: Path) -> list[str]:
     for table, name, is_script in _named_in_tables(files):
         if name not in (scripts if is_script else groups):
             out.append(f"{table}.csv names {name}, which was not written")
+    return out
+
+
+# a map object's property -> the table whose row it names
+OBJECT_ROWS = {
+    "script_id": "script",
+    "asset_id": "mapobject",
+    "product_group_id": "product_group",
+}
+
+
+def _rows_named(files: Path, export: Path, table: str) -> set[int]:
+    """The ids of a table's rows, the game's and the mod's."""
+    ids: set[int] = set()
+    for folder in (export, files):
+        path = folder / MASTER_DIR / f"{table}.csv"
+        if path.is_file():
+            with path.open(encoding="utf-8-sig", newline="") as f:
+                ids |= {int(r["id"]) for r in csv.DictReader(f)}
+    return ids
+
+
+def _text_keys(files: Path, export: Path) -> set[str]:
+    """The keys of the game's and the mod's lines (the English ones: every language has the same)."""
+    return {
+        line.split("\t", 1)[0]
+        for folder in (export, files)
+        for group, _ in soc_inputs.TEXT_GROUPS
+        for path in (folder / group).rglob("*_en.txt")
+        for line in path.read_text(encoding="utf-8-sig").splitlines()
+        if "\t" in line
+    }
+
+
+def loose_objects(files: Path, export: Path) -> list[str]:
+    """What the mod's map objects name that neither the mod nor the game has, and those that are to run a
+    script and have none: talking to one says nothing, and the party cannot move again (the entrance
+    statues, 2026-12-28): the game takes control before it looks for the script, and only a script's end
+    gives it back."""
+    rows = {t: _rows_named(files, export, t) for t in OBJECT_ROWS.values()}
+    keys = _text_keys(files, export)
+    out = []
+    for path in sorted(files.glob(f"{MAP}*/**/*.json")):
+        data = _json(path)
+        layers = data.get("layers", []) if path.name != "tilemap.json" else []
+        for o in (o for layer in layers for o in layer.get("objects", [])):
+            has = {p["name"]: p["value"] for p in o.get("properties", [])}
+            faults = [
+                f"names {prop} {has[prop]}, which is no row of {table}.csv"
+                for prop, table in OBJECT_ROWS.items()
+                if has.get(prop) and has[prop] not in rows[table]
+            ]
+            if has.get("action_id") == soc_events.RUN_SCRIPT and not has["script_id"]:
+                faults.append("is to run a script and has none")
+            lines = [has.get(k) for k in ("message_key", "close_message_key")]
+            if has.get("action_id") == soc_events.TALK and not lines[0]:
+                faults.append("is to say a line and has none")
+            faults += [
+                f"says {k}, which is in no text file"
+                for k in lines
+                if k and k not in keys
+            ]
+            where = f"{path.relative_to(files).as_posix()}: {o['name']} ({o['id']})"
+            out += [f"{where} {fault}" for fault in faults]
     return out
 
 

@@ -25,7 +25,7 @@ namespace SoulOfChaos;
 /// this plugin too, and it looks for the files themselves only where this plugin sends it, so that without
 /// it the game stays as it was (Core/PluginKeys.cs, Core/ModFolder.cs).
 /// </summary>
-[BepInPlugin(Guid, "Soul of Chaos", "0.1.0")]
+[BepInPlugin(Guid, "Soul of Chaos", "0.1.1")]
 // not a hard one: without Magicite the player is told what is missing, which needs this plugin loaded
 [BepInDependency(MagiciteGuid, BepInDependency.DependencyFlags.SoftDependency)]
 public sealed class Plugin : BasePlugin
@@ -72,6 +72,7 @@ public sealed class Plugin : BasePlugin
         Part("failure message", harmony => ReportPlay.InstallMessage(harmony, band), matters: false);
         Part("log of places", ReportPlay.InstallPlaces, matters: false);
         Part("log of events", ReportPlay.InstallEvents, matters: false);
+        Part("log of talks", ReportPlay.InstallTalks, matters: false);
         Part("log of battles", ReportPlay.InstallBattles, matters: false);
         Report.End();
     }

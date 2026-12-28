@@ -2,6 +2,7 @@ using System;
 using FfprShared;
 using HarmonyLib;
 using Last.Battle;
+using Last.Entity.Field;
 using Last.Interpreter;
 using Last.Management;
 using Last.Map;
@@ -38,6 +39,13 @@ internal static class ReportPlay
             AccessTools.Method(typeof(Integrator), nameof(Integrator.ChangeScript)),
             postfix: new HarmonyMethod(typeof(ReportPlay), nameof(ScriptStarts)));
     }
+
+    /// <summary>Talking to someone who runs no script starts no event: without a line of its own, a talk that goes
+    /// wrong would leave the log silent. The game asks RequestEntityAction for whatever stands in front of the party when
+    /// the button is pressed, before anything is done with it (FieldPlayerKeyController.OnKeyDown, 1.2.1.0).</summary>
+    internal static void InstallTalks(Harmony harmony) => harmony.Patch(
+        AccessTools.Method(typeof(EventProcedure), nameof(EventProcedure.RequestEntityAction)),
+        prefix: new HarmonyMethod(typeof(ReportPlay), nameof(TalkPrefix)));
 
     internal static void InstallBattles(Harmony harmony) => harmony.Patch(
         AccessTools.Method(typeof(BattleController), nameof(BattleController.StateChange)),
@@ -124,6 +132,29 @@ internal static class ReportPlay
         catch (Exception e)
         {
             Plugin.Log.LogError($"log: events: {e}");
+        }
+    }
+
+    private static void TalkPrefix(FieldEntity entity)
+    {
+        try
+        {
+            if (!OnModMap || entity?.Property?.TryCast<PropertyEvent>() is not { ScriptId: 0 } o)
+            {
+                return;
+            }
+            string talk = $"talk to {o.Name} (object {o.EntityId})";
+            if (talk != script)
+            {
+                script = talk;
+                string says = o.TryCast<PropertyTalk>()?.MessageKey is { Length: > 0 } key ? $", line {key}" : "";
+                Report.Say("event", () => $"{talk} on map {map}, party at{cell}: no script, action {o.ActionId}{says}");
+                SetWhere();
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogError($"log: talks: {e}");
         }
     }
 

@@ -32,13 +32,13 @@ public class FlagMigrationTests
         var b = new Bits();
         b.S[800] = 1;
         b.S[801] = 1; // a place the party visited
-        Assert.True(FlagMigration.Run(b, Plan, onVisitFloor: false));
+        Assert.Equal(MigrationResult.Moved, FlagMigration.Run(b, Plan, onVisitFloor: false));
         Assert.Equal((1, 0), (b.Scenario(500), b.Scenario(800)));
         Assert.Equal((0, 1), (b.Scenario(501), b.Scenario(801)));
         Assert.Equal(1, b.Scenario(599));
         // once moved, never again
         b.S[800] = 1;
-        Assert.False(FlagMigration.Run(b, Plan, onVisitFloor: false));
+        Assert.Equal(MigrationResult.AlreadyNew, FlagMigration.Run(b, Plan, onVisitFloor: false));
         Assert.Equal(1, b.Scenario(800));
     }
 
@@ -51,10 +51,21 @@ public class FlagMigrationTests
         b.T[513] = 1; // a chest opened this visit, on the game's warp cube bit
         b.T[521] = 1; // a Whisperwind chest: an old-layout Whisperwind visit ran
         b.S[502] = 1; // set by the new build before this load: kept
-        Assert.True(FlagMigration.Run(b, Plan, onVisitFloor: true));
+        Assert.Equal(MigrationResult.Moved, FlagMigration.Run(b, Plan, onVisitFloor: true));
         Assert.Equal(1, b.Scenario(501));
         Assert.Equal(1, b.Scenario(502));
         Assert.Equal((1, 0, 1), (b.Treasure(521), b.Treasure(513), b.Treasure(514)));
+    }
+
+    [Fact]
+    public void A_save_that_never_held_the_old_flags_is_marked_and_not_called_an_old_one()
+    {
+        var b = new Bits();
+        b.S[801] = 1; // a place the party visited: the game's flag
+        b.T[514] = 1; // the game's own treasure bit
+        Assert.Equal(MigrationResult.NothingToMove, FlagMigration.Run(b, Plan, onVisitFloor: false));
+        Assert.Equal((1, 1, 1), (b.Scenario(599), b.Scenario(801), b.Treasure(514)));
+        Assert.Equal(MigrationResult.AlreadyNew, FlagMigration.Run(b, Plan, onVisitFloor: false));
     }
 
     // the plugin's writes refuse FF1 PR's own state (ModStorage.Set): the vehicles' release flags among it

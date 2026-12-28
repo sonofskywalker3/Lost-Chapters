@@ -141,6 +141,36 @@ def lock_cells(entrance: dict[str, Any], d: Dungeon) -> list[tuple[int, int]]:
     return statue + blocks
 
 
+def statue_npc(
+    template: dict[str, Any], statue: dict[str, Any], entity_id: int, d: Dungeon
+) -> dict[str, Any]:
+    """The statue in front of the stairs, on its blocker's cell: drawn as its fiend in grey (Dawn of
+    Souls' stone fiend; soc_statues), or in its own colours if the grey copy could not be made. It
+    stands still and says its line when talked to."""
+    look = (
+        STATUE_OBJECTS[d.index]
+        if len(STATUE_OBJECTS) > d.index
+        else soc_npcs.SPRITES[statue["sprite"]]
+    )
+    return soc_npcs.place(
+        template,
+        statue["x"],
+        statue["y"],
+        entity_id,
+        {
+            "asset_id": look,
+            "message_key": d.statue_key,
+            # the NPC template's action runs its script; the statue has none, so it must talk
+            "action_id": NPC_TALK,
+            "script_id": 0,
+            "direction": 0,
+            "move_type": 0,
+            "move_step": 0,
+        },
+        "SocStatue",
+    )
+
+
 # Lookalikes: Earthgift's GBA world tile (258, a cave mouth over grass) is the cave door at
 # (192, 176), FF1 PR's plain mouth on grass (the Cavern of Earth's own (58, 179) also carries the pond
 # edge's animation below it); Hellfire's (211) the Dragon Caves door at (85, 51); Whisperwind's
@@ -190,10 +220,7 @@ LEFT_OUT_EVENTS = {
 KAIPO: list[
     soc_kaipo.Place
 ] = []  # FF4 PR's Kaipo, when --ff4 and --game were given (0xC1)
-NPC_RUN_SCRIPT, NPC_TALK = (
-    2,
-    4,
-)  # an object's action_id: run its script, or say its message
+NPC_RUN_SCRIPT, NPC_TALK = soc_events.RUN_SCRIPT, soc_events.TALK
 CLEAR_OBJECT: list[int] = []  # the invisible field sprite (soc_statues.add_clear)
 GAME: list[Path] = []  # the game's Content folder, when the build was given --game
 GBA_DIR: list[
@@ -1439,26 +1466,8 @@ def build_map(
             None,
         )
         if statue is not None and statue["sprite"] in soc_npcs.SPRITES:
-            # the statue drawn as its fiend in grey (Dawn of Souls' stone fiend; soc_statues), or in
-            # its own colours if the grey copy could not be made, on its blocker's cell
-            look = soc_npcs.place(
-                soc_npcs.npc_template(export),
-                statue["x"],
-                statue["y"],
-                first + len(cells),
-                {
-                    "asset_id": STATUE_OBJECTS[p.dungeon.index]
-                    if len(STATUE_OBJECTS) > p.dungeon.index
-                    else soc_npcs.SPRITES[statue["sprite"]],
-                    "message_key": p.dungeon.statue_key,
-                    "script_id": 0,
-                    "direction": 0,
-                    "move_type": 0,
-                    "move_step": 0,
-                },
-                "SocStatue",
-            )
-            objects.append(look)
+            npc = soc_npcs.npc_template(export)
+            objects.append(statue_npc(npc, statue, first + len(cells), p.dungeon))
         layers = {lay["name"]: lay for lay in entity["layers"] if "objects" in lay}
         walk = soc_floor.corridor_layer(layers)
         gates.append((p.dungeon.lock_flag, 0, LOCK_SET))
@@ -2771,6 +2780,7 @@ def build(
         mod.extra_files[REVEALS_FILE] = json.dumps(REVEALS, indent=1)
     want = files_wanted(export, gba_dir, the_plan)
     mod.checks.append(lambda out: soc_counts.check(out, want))
+    mod.checks.append(lambda out: soc_counts.loose_objects(out, export))
     return built
 
 
