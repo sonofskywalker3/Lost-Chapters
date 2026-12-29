@@ -34,7 +34,7 @@ towns and shops you meet on the way down. As in Dawn of Souls, the order of the 
 one visit to the next.
 
 The new monsters are in the bestiary with their pictures, counts and locations, after the game's own. Once you have
-reached a dungeon, the map lists it with its treasure count. None of it counts toward the base game's achievements.
+reached a dungeon, the map lists it with its treasure count. None of it counts toward the base game's bestiary and treasure achievements; battles won in the dungeons still count toward the ones for monsters defeated.
 
 I kept the Pixel Remaster's own rules and look wherever it has them. So these are **not** changed,
 in the new dungeons or anywhere else:
