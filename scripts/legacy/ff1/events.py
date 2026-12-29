@@ -22,6 +22,7 @@ from legacy.common.errors import FormatError
 
 from . import layout
 from .event_ops import DECODERS
+from .regions import where
 from .text import string_at_pointer
 
 Row = dict[str, Any]
@@ -33,18 +34,22 @@ SCRIPT_REGION_END = 0x20000  # scripts sit at the start of the ROM, before the c
 MAX_COMMANDS = 4096  # per script; guards against a bad pointer
 OP_END = 0x00
 OP_JUMP = 0x0C
-# Event number ranges and their pointer tables (the lookup of ffr-hmsj ``lookup_event``).
-EVENT_TABLES: tuple[tuple[int, int, int], ...] = (
-    (0x0FA0, 0x0FAA, 0x7900),
-    (0x1388, 0x13CC, 0x7788),
-    (0x1F40, 0x202F, 0x73A0),
-    (
-        layout.FIRST_EXTRA_EVENT,
-        layout.FIRST_EXTRA_EVENT + layout.EXTRA_EVENT_COUNT - 1,
-        layout.EXTRA_EVENT_TABLE,
-    ),
-)
 _FLOW_ENDS = frozenset({OP_END, OP_JUMP})
+
+
+def event_tables(rom: Rom) -> tuple[tuple[int, int, int], ...]:
+    """Event number ranges and their pointer tables (the lookup of ffr-hmsj ``lookup_event``)."""
+    at = where(rom)
+    return (
+        (0x0FA0, 0x0FAA, at.event_table_0fa0),
+        (0x1388, 0x13CC, at.event_table_1388),
+        (0x1F40, 0x202F, at.event_table_1f40),
+        (
+            layout.FIRST_EXTRA_EVENT,
+            layout.FIRST_EXTRA_EVENT + layout.EXTRA_EVENT_COUNT - 1,
+            at.extra_event_table,
+        ),
+    )
 
 
 def _is_command(rom: Rom, offset: int) -> bool:
@@ -108,7 +113,7 @@ def decode_script(rom: Rom, start: int) -> list[Row]:
 
 def event_offset(rom: Rom, event_id: int) -> int | None:
     """File offset of the script of an event number, or None if it has none."""
-    for first, last, table in EVENT_TABLES:
+    for first, last, table in event_tables(rom):
         if first <= event_id <= last:
             pointer = table + 4 * (event_id - first)
             return rom.gba_pointer(pointer) if rom.is_gba_pointer(pointer) else None
@@ -116,44 +121,43 @@ def event_offset(rom: Rom, event_id: int) -> int | None:
 
 
 def map_init_offset(rom: Rom, map_id: int) -> int | None:
-    pointer = layout.MAP_INIT_TABLE + 4 * map_id
+    pointer = where(rom).map_init_table + 4 * map_id
     return rom.gba_pointer(pointer) if rom.is_gba_pointer(pointer) else None
 
 
 def dialogue(rom: Rom, text_id: int) -> str:
-    return string_at_pointer(rom, layout.EVENT_TEXT_TABLE + 4 * text_id)
+    return string_at_pointer(rom, where(rom).dialogue[0] + 4 * text_id)
 
 
 # "MsgSet" commands: the line an NPC says comes from a table of dialogue ids, indexed by the
 # number of the event's NPC on its map (the NPC records' order). Read in each handler (HMS Jayne
-# instruction-disassembly 0x85, 0x92, 0x97, 0x9B, 0x9E): (command, table address, entries).
+# instruction-disassembly 0x85, 0x92, 0x97, 0x9B, 0x9E): (command, entries); ``regions`` has the addresses.
 # 0x92 subtracts its byte 2 from the number; 0x85 uses its table only with byte 2 = 0xFF.
 MSGSET_TABLES = (
-    (0x85, 0x08212FE8, 30),  # Whisperwind's giant beavers
-    (0x92, 0x08213358, 16),  # Mysidia's chatter mages
-    (0x97, 0x08213378, 18),  # the lost souls
-    (0x9B, 0x0821359C, 32),  # Lifespring's library scholars
-    (0x9E, 0x082135DC, 15),  # the water castle's undead soldiers
+    (0x85, 30),  # Whisperwind's giant beavers
+    (0x92, 16),  # Mysidia's chatter mages
+    (0x97, 18),  # the lost souls
+    (0x9B, 32),  # Lifespring's library scholars
+    (0x9E, 15),  # the water castle's undead soldiers
 )
 # 0xA5 (Toy Town): one table per hide-and-seek pattern (VarMem+0x724), each 32 children x 3
 # modes, indexed by number * 3 + the command's byte 2
-TOYTOWN_TABLES = (0x082137FC, 0x082138BC, 0x0821397C)
 TOYTOWN_ENTRIES = 32 * 3
 
 
-def _ids(rom: Rom, address: int, entries: int) -> list[int]:
-    at = address - 0x08000000
+def _ids(rom: Rom, at: int, entries: int) -> list[int]:
     return [rom.u16(at + 2 * i) for i in range(entries)]
 
 
 def msgset_ids(rom: Rom) -> Row:
     """Every MsgSet table's dialogue ids, by command name (``unknown_9b``...); 0xA5: one list per
     pattern."""
+    at = where(rom)
     out: Row = {
-        f"unknown_{op:02x}": _ids(rom, address, entries)
-        for op, address, entries in MSGSET_TABLES
+        f"unknown_{op:02x}": _ids(rom, getattr(at, f"msgset_{op:02x}"), entries)
+        for op, entries in MSGSET_TABLES
     }
-    out["unknown_a5"] = [_ids(rom, t, TOYTOWN_ENTRIES) for t in TOYTOWN_TABLES]
+    out["unknown_a5"] = [_ids(rom, t, TOYTOWN_ENTRIES) for t in at.toytown_tables]
     return out
 
 

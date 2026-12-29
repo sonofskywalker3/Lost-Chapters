@@ -23,13 +23,14 @@ namespace SaveRescue;
 /// alone, so a file changes only when the player saves over it. (The upload of the slots in memory,
 /// <c>CloudSaveClient</c>, belongs to the touch version's title screen.)
 /// </remarks>
-[BepInPlugin(Guid, "Save Rescue", "0.1.2")]
+[BepInPlugin(Guid, "Save Rescue", "0.1.3")]
 public class Plugin : BasePlugin
 {
     public const string Guid = "sonofskywalker3.ffpr.saverescue";
 
     private const float ShowSeconds = 8f;
     private const int AnyContent = 62; // "Empty", which every game has
+    private const int AnyCondition = 3; // critical (low HP), which every game has
 
     private static ManualLogSource log = null!;
     private static readonly Announcement announcement = new();
@@ -49,7 +50,7 @@ public class Plugin : BasePlugin
         harmony.Patch(
             AccessTools.Method(typeof(SaveSlotData), nameof(SaveSlotData.CreateSlotListData)),
             prefix: new HarmonyMethod(typeof(Plugin), nameof(ReadPrefix)));
-        log.LogInfo("ready: a save that names maps or items this game does not have is changed as it is read, not on disk");
+        log.LogInfo("ready: a save that names maps, items or conditions this game does not have is changed as it is read, not on disk");
     }
 
     private static void ReadPrefix(SaveSlotData __instance)
@@ -116,9 +117,11 @@ public class Plugin : BasePlugin
         internal static readonly GameTables Instance = new();
 
         /// <summary>Whether the tables are loaded: before that nothing at all would be known.</summary>
-        internal static bool Ready => Instance.HasMap(WorldDoors.World) && Instance.HasContent(AnyContent);
+        internal static bool Ready => Instance.HasMap(WorldDoors.World) && Instance.HasContent(AnyContent)
+            && Instance.HasCondition(AnyCondition);
 
         public bool HasContent(int id) => MasterManager.Instance?.GetData<Content>(id) != null;
         public bool HasMap(int id) => MasterManager.Instance?.GetData<Map>(id) != null;
+        public bool HasCondition(int id) => MasterManager.Instance?.GetData<Condition>(id) != null;
     }
 }

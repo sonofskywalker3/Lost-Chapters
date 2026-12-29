@@ -10,6 +10,7 @@ from legacy.common.binary import Rom
 from legacy.common.output import write_json
 
 from . import battles, dungeons, layout, shops, sprites, tables, weapon_sprites
+from .regions import where
 
 log = logging.getLogger(__name__)
 
@@ -24,35 +25,36 @@ def _extra_maps() -> range:
 def encounter_data(rom: Rom) -> Row:
     """Encounter tables, which map uses which, and the candidates for every dungeon depth."""
     by_group = battles.group_tables(rom)
-    by_map = {**battles.map_tables(rom), **battles.TERRAIN_MAP_TABLES}
+    at = where(rom)
+    by_map = {**battles.map_tables(rom), battles.TERRAIN_MAP: at.terrain_c6_table}
     offsets = sorted(
         {t for t in by_group.values() if t is not None} | set(by_map.values())
     )
     table_rows = {
         f"{offset:06x}": battles.read_encounter_table(rom, offset) for offset in offsets
     }
-    for offset in battles.ONE_TIER_TABLES:
+    for offset in (at.world_land_table, at.world_sea_table):
         table_rows[f"{offset:06x}"] = battles.read_one_tier_table(rom, offset)
 
     def table_of(map_id: int) -> str | None:
         if map_id in battles.WORLD_TABLE_MAPS:
-            return f"{battles.WORLD_LAND_TABLE:06x}"
+            return f"{at.world_land_table:06x}"
         if map_id in by_map:
             return f"{by_map[map_id]:06x}"
-        group = rom.u8(layout.FLOOR_MAP_TABLE + layout.FLOOR_MAP_RECORD_SIZE * map_id)
+        group = rom.u8(at.floor_map_table + layout.FLOOR_MAP_RECORD_SIZE * map_id)
         offset = by_group.get(group)
         return None if offset is None else f"{offset:06x}"
 
     map_rows = []
     for map_id in _extra_maps():
-        rate = rom.u16(layout.MAP_MISC_TABLE + layout.MAP_MISC_RECORD_SIZE * map_id + 6)
+        rate = rom.u16(at.map_misc_table + layout.MAP_MISC_RECORD_SIZE * map_id + 6)
         row: Row = {"map": map_id, "encounter_rate": rate}
         if map_id >= layout.FIRST_FLOOR_MAP:
             row["table"] = table_of(map_id)
             if map_id in battles.WORLD_TABLE_MAPS:
-                row["sea_table"] = f"{battles.WORLD_SEA_TABLE:06x}"
+                row["sea_table"] = f"{at.world_sea_table:06x}"
             if map_id == battles.FORCED_MAP:
-                row["forced_table"] = f"{battles.FORCED_TABLE:06x}"
+                row["forced_table"] = f"{at.forced_table:06x}"
         else:
             row["formations"] = battles.read_base_encounters(rom, map_id)
         map_rows.append(row)
@@ -109,9 +111,7 @@ def encounter_data(rom: Rom) -> Row:
             str(c): battles.terrain_rate(rom, c)
             for c in sorted(set(battles.terrain_classes(rom).values()))
         },
-        "terrain_maps": sorted(
-            {*battles.TERRAIN_MAP_TABLES, *battles.WORLD_TABLE_MAPS}
-        ),
+        "terrain_maps": sorted({battles.TERRAIN_MAP, *battles.WORLD_TABLE_MAPS}),
         "event_battles": battles.read_event_battles(rom),
     }
 

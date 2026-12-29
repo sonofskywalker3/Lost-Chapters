@@ -20,14 +20,12 @@ from . import (
     field_sprites,
     text_langs,
 )
+from .regions import Region, RegionRom, by_key
 
 log = logging.getLogger(__name__)
 
 GAME = "ff1"
-GBA_KEY = "ff12_gba_us"
 PSP_KEY = "ff1_psp_us"
-# dumps read for their text only: the other languages of the mod's lines (text_langs)
-TEXT_ONLY_KEYS = ("ff12_gba_eu", "ff12_gba_jp")
 PSP_FOLDER = "psp"
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -44,17 +42,19 @@ GBA_KINDS: dict[str, GbaStep] = {
     "field_sprites": field_sprites.write_field_sprites,
     "battle_backgrounds": battle_backgrounds.write_battle_backgrounds,
     "clouds": clouds.write_clouds,
-    "languages": lambda rom, out, _all: text_langs.write_languages(
-        rom.data, text_langs.US_SHA1, out
-    ),
+    "languages": lambda rom, out, _all: text_langs.write_languages(rom, out),
 }
 
 
 def extract_gba(
-    rom_path: Path, out_dir: Path, only: frozenset[str] | None, everything: bool
+    rom_path: Path,
+    region: Region,
+    out_dir: Path,
+    only: frozenset[str] | None,
+    everything: bool,
 ) -> dict[str, int]:
     """Run the GBA extractors and return the number of records written per kind."""
-    rom = Rom(rom_path.read_bytes())
+    rom = RegionRom(rom_path.read_bytes(), region)
     counts: dict[str, int] = {}
     for kind, step in GBA_KINDS.items():
         if only is None or kind in only:
@@ -73,8 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
     extract.add_argument(
         "rom",
         type=Path,
-        help="Dawn of Souls (USA) ROM or the PSP ISO; the European and Japanese ROMs give "
-        "their text only (kind 'languages')",
+        help="a Dawn of Souls ROM (USA, Europe or Japan), or the PSP ISO",
     )
     extract.add_argument("out_dir", type=Path)
     extract.add_argument(
@@ -98,18 +97,12 @@ def main(argv: list[str]) -> int:
     only = frozenset(kind for kind in args.only.split(",") if kind) or None
     try:
         spec = identify(args.rom)
-        if spec.key == GBA_KEY:
+        if region := by_key(spec.key):
             unknown = (only or frozenset()) - GBA_KINDS.keys()
             if unknown:
                 raise LegacyError(f"unknown kind(s): {', '.join(sorted(unknown))}")
-            counts = extract_gba(args.rom, args.out_dir, only, args.all)
-            write_manifest(args.out_dir, spec, GAME, counts)
-        elif spec.key in TEXT_ONLY_KEYS:
-            if only and only != {"languages"}:
-                raise LegacyError(f"{spec.title} gives only the kind 'languages'")
-            counts = text_langs.write_languages(
-                args.rom.read_bytes(), spec.sha1, args.out_dir
-            )
+            counts = extract_gba(args.rom, region, args.out_dir, only, args.all)
+            write_manifest(args.out_dir, spec, GAME, counts, region.languages)
         elif spec.key == PSP_KEY:
             from . import psp  # imported here so the GBA side does not depend on it
 

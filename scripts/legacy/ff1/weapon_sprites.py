@@ -1,6 +1,6 @@
 """The weapons' pictures in battle: what a party member swings, and which hit a blow shows.
 
-A table of three pointers by weapon id (``layout.WEAPON_GRAPHICS_TABLE``): tile art, palette, object
+A table of three pointers by weapon id (``where(rom).weapon_graphics_table``): tile art, palette, object
 list. Art and palette are blocks of the monsters' kind (``sprites.read_block``). The object list is
 u16 words: a type word (4), the number of pictures (5), then for each picture the word its objects
 start at; there a count and, for each object, the GBA's own three object words (y and shape, x with
@@ -8,7 +8,7 @@ mirror flags and size, tile). Pictures 0 to 3 are the weapon drawn back, raised,
 (the last three with the swing's trail); picture 4 is picture 0 mirrored.
 
 Weapons that differ only in colour share the art block, so ``art`` tells a weapon's shape. The hit a
-blow shows on the enemy (its shape, colours and sound) is one number a weapon (``layout.WEAPON_HIT_TABLE``).
+blow shows on the enemy (its shape, colours and sound) is one number a weapon (``where(rom).weapon_hit_table``).
 Read in Dawn of Souls (USA); FF1 PR's own weapon pictures are these, pixel for pixel (seen 2026-12-24).
 """
 
@@ -23,6 +23,7 @@ from legacy.common.binary import Rom
 from legacy.common.errors import FormatError
 
 from . import layout, sprites
+from .regions import where
 
 OBJECTS_TYPE = 4
 PICTURES = 4  # the fifth is the first, mirrored
@@ -47,12 +48,15 @@ class WeaponLook:
 
 
 def read_look(rom: Rom, weapon_id: int) -> WeaponLook:
-    base = layout.WEAPON_GRAPHICS_TABLE + layout.WEAPON_GRAPHICS_RECORD_SIZE * weapon_id
+    base = (
+        where(rom).weapon_graphics_table
+        + layout.WEAPON_GRAPHICS_RECORD_SIZE * weapon_id
+    )
     return WeaponLook(
         rom.gba_pointer(base),
         rom.gba_pointer(base + 4),
         rom.gba_pointer(base + 8),
-        rom.u8(layout.WEAPON_HIT_TABLE + weapon_id),
+        rom.u8(where(rom).weapon_hit_table + weapon_id),
     )
 
 

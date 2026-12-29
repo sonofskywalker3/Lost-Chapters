@@ -6,12 +6,22 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from . import packs, words
+from . import words
 from .building import Resources
 from .changes import JOURNAL, recover
 from .gamefiles import GameFolder, InstallError, hash_or_none
-from .packs import LOADER_MARKS, MAGICITE_DIR, MOD_SAVES, PACKS, PATCHERS, PLUGINS, Pack
+from .packs import (
+    LANGUAGES,
+    LOADER_MARKS,
+    MAGICITE_DIR,
+    MOD_SAVES,
+    PACKS,
+    PATCHERS,
+    PLUGINS,
+    Pack,
+)
 
 log = logging.getLogger("lost_chapters")
 
@@ -23,7 +33,9 @@ BUILD_NOTE = "build.json"
 class PackState:
     pack: Pack
     version: str
-    languages: tuple[str, ...]
+    languages: tuple[str, ...]  # its text is in
+    language: str  # the player plays in
+    rom: str | None  # the release it was built from; None: by a version before 0.1.3
 
 
 def open_game(folder: Path, res: Resources) -> tuple[GameFolder, str]:
@@ -49,20 +61,19 @@ def installed(game: GameFolder) -> dict[str, PackState]:
     out = {}
     for key, pack in PACKS.items():
         if record := game.record(key):
-            out[key] = PackState(pack, record["version"], tuple(record["languages"]))
+            out[key] = pack_state(pack, record)
     return out
 
 
-def languages_for(
-    game: GameFolder, pack: Pack, wanted: tuple[str, ...]
-) -> tuple[str, ...]:
-    """The languages to build ``pack`` in. While the player is not asked for them, those of what is installed
-    stay: an update must not take a player's language away without a word."""
-    if packs.OTHER_LANGUAGES_OFFERED:
-        return wanted
-    here = installed(game).get(pack.key)
-    keep = {*wanted, *(here.languages if here else ())}
-    return tuple(c for c in pack.languages if c in keep)
+def pack_state(pack: Pack, record: dict[str, Any]) -> PackState:
+    """What the record of an installed pack says. Up to 0.1.2 it named only the languages beside English."""
+    noted, rom = record["languages"], record.get("rom")
+    if rom is not None:
+        held = tuple(c for c in LANGUAGES if c in noted)
+        return PackState(pack, record["version"], held, record["language"], rom)
+    held = tuple(c for c in LANGUAGES if c == "en" or c in noted)
+    plays = held[1] if len(held) > 1 else held[0]
+    return PackState(pack, record["version"], held, plays, None)
 
 
 def plugin_names(game: GameFolder) -> list[str]:

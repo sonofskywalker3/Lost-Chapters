@@ -4,7 +4,7 @@ Layouts are those described in dos-notes (``Map Data``, ``Map Exits Data``, ``Do
 were confirmed by rendering the maps and by the stair and chest routines (0x5B460, 0x5C834).
 
 * map record (32 bytes): pointer to the LZ77 grid, tileset id, map type, three name pointers,
-  door list pointer, door count;
+  door list pointer, door count (Europe's are written by its code: ``eu_maps``);
 * grid: 8-byte header with the width at +4 and the height at +6, then one word per tile;
 * feature list: records that start with a type word, ended by 0xFFFF (see ``_FEATURE_SIZES``);
 * exit list: 20-byte records, picked by the trigger number of a tile feature;
@@ -23,12 +23,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from legacy.common.binary import Rom
+from legacy.common.binary import Rom, gba_offset
 from legacy.common.errors import FormatError
 from legacy.common.lz import lz77_decompress
 
-from . import fields, layout, tilesets
-from .text import string_at_pointer
+from . import eu_maps, fields, layout, tilesets
+from .regions import where
+from .text import block_string, string_at_pointer
 
 Row = dict[str, Any]
 
@@ -79,7 +80,10 @@ class MapHeader:
 def read_header(rom: Rom, map_id: int) -> MapHeader:
     if not 0 <= map_id < layout.MAP_COUNT:
         raise FormatError(f"map 0x{map_id:X} does not exist")
-    base = layout.MAP_TABLE + layout.MAP_RECORD_SIZE * map_id
+    at = where(rom)
+    if at.map_record_routine is not None:
+        return _written_header(rom, map_id, at.map_record_routine)
+    base = at.map_table + layout.MAP_RECORD_SIZE * map_id
     return MapHeader(
         map_id=map_id,
         grid_offset=rom.gba_pointer(base),
@@ -94,6 +98,22 @@ def read_header(rom: Rom, map_id: int) -> MapHeader:
         if rom.is_gba_pointer(base + 24)
         else None,
         door_count=rom.u32(base + 28),
+    )
+
+
+def _written_header(rom: Rom, map_id: int, routine: tuple[int, int]) -> MapHeader:
+    """The same from a record the release's own code writes (eu_maps): two names, each in every language."""
+    row = Rom(eu_maps.map_records(rom, routine, layout.MAP_COUNT)[map_id])
+    name, title = (block_string(rom, row.u32(at)) for at in (12, 16))
+    doors = row.u32(20)
+    return MapHeader(
+        map_id=map_id,
+        grid_offset=gba_offset(row.u32(0)),
+        tileset=row.u32(4),
+        map_type=row.u32(8),
+        names=(name, title, title),
+        door_offset=gba_offset(doors) if doors else None,
+        door_count=row.u32(24),
     )
 
 
@@ -127,7 +147,7 @@ def trigger_kind(number: int) -> Row:
 
 def read_features(rom: Rom, map_id: int) -> list[Row]:
     """Decode a map's feature list in stored order (scripts refer to features by position)."""
-    offset = rom.gba_pointer(layout.MAP_FEATURE_TABLE + 4 * map_id)
+    offset = rom.gba_pointer(where(rom).map_feature_table + 4 * map_id)
     features: list[Row] = []
     while (kind := rom.u16(offset)) != FEATURE_END:
         if kind not in _FEATURE_SIZES or len(features) >= MAX_FEATURES:
@@ -180,7 +200,7 @@ def read_exit(rom: Rom, offset: int) -> Row:
 
 
 def read_exits(rom: Rom, map_id: int, count: int) -> list[Row]:
-    base = layout.MAP_MISC_TABLE + layout.MAP_MISC_RECORD_SIZE * map_id
+    base = where(rom).map_misc_table + layout.MAP_MISC_RECORD_SIZE * map_id
     if count == 0 or not rom.is_gba_pointer(base):
         return []
     first = rom.gba_pointer(base)
@@ -191,7 +211,7 @@ def read_floor_record(rom: Rom, map_id: int) -> Row | None:
     """Group, start points and chest positions of a Soul of Chaos floor map."""
     if map_id < layout.FIRST_FLOOR_MAP:
         return None
-    base = layout.FLOOR_MAP_TABLE + layout.FLOOR_MAP_RECORD_SIZE * map_id
+    base = where(rom).floor_map_table + layout.FLOOR_MAP_RECORD_SIZE * map_id
     start_count, slot_count = rom.u8(base + 1), rom.u16(base + 2)
     starts = []
     if start_count:

@@ -6,8 +6,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import packs
-from .packs import Game, Pack, RomNeed
+from .packs import LANGUAGES, Game, Pack, Release
 
 if TYPE_CHECKING:
     from .gamefiles import GameFolder
@@ -92,9 +91,17 @@ REPORT_SAVED = (
 )
 CLOSE_BUSY = "The work is not finished. Stop it and close?"
 NO_GAME = "FINAL FANTASY (Pixel Remaster) was not found on this PC. Choose its folder yourself."
-LANGUAGES = (
-    "Each needs its own ROM: the European one for German, French, Italian and Spanish, the Japanese one for "
-    "Japanese. The game shows the mod's text in the language the game is set to, or else in English."
+LANGUAGE_QUESTION = "Which language do you play the game in?"
+LANGUAGE_WHY = (
+    "The mod's text comes from your ROM, so your ROM must hold that language. The USA release holds English; the "
+    "European one English, German, French, Italian and Spanish; the Japanese one Japanese. If your game is set to a "
+    "language that is not here, choose one of these: the mod's text is then in the first language of your ROM."
+)
+LANGUAGE_CHOOSE = "Please choose first which language you play the game in."
+ROM_PACKED = "This is a packed file. Unpack it first and choose the .gba file in it."
+ROM_JAPAN_FIRST = (
+    "This is the first print of the Japanese release. This program knows only the second one (Rev 1) so far, because "
+    "I have not been able to look at the first. Please write to me: with your help I can add it."
 )
 
 
@@ -105,13 +112,12 @@ def join(names: Iterable[str]) -> str:
     return f"{', '.join(items[:-1])} and {items[-1]}"
 
 
-def languages_text(pack: Pack, languages: Iterable[str]) -> str:
-    return join(["English", *(pack.languages[c][0] for c in languages)])
+def names(languages: Iterable[str]) -> str:
+    return join(LANGUAGES[c] for c in languages)
 
 
-def tells_languages(languages: Iterable[str]) -> bool:
-    """Whether the player hears about languages: while none are offered, only one who has some."""
-    return packs.OTHER_LANGUAGES_OFFERED or bool(tuple(languages))
+def either(items: Iterable[str]) -> str:
+    return " or ".join(items)
 
 
 # --- why it cannot be done --------------------------------------------------------------------------------
@@ -142,19 +148,61 @@ def no_room(game: GameFolder) -> str:
     return f"Drive {game.root.drive} needs 300 MB of free space. {NOTHING_CHANGED}"
 
 
-def rom_problem(need: RomNeed, problem: str, languages: list[str], always: bool) -> str:
-    why = "It is always needed" if always else f"It is needed for {join(languages)}"
-    if always:
-        other = ""
-    elif packs.OTHER_LANGUAGES_OFFERED:
-        other = f", or untick {join(languages)}"
-    else:  # it is there already, and there is no box to untick
-        other = (
-            ", or remove the mod first and install it again to have it in English only"
-        )
+def wanted_roms(pack: Pack, language: str = "") -> str:
+    """The titles to choose from: those with text in ``language``, or all."""
+    return either(r.title for r in (pack.holding(language) or pack.roms))
+
+
+def rom_missing(pack: Pack, language: str) -> str:
     return (
-        f"The {need.label}: {problem}\n\n{why}. Choose your own copy of {need.title}{other}. "
+        f"Your ROM was not chosen. To play in {LANGUAGES[language]}, choose your own copy of "
+        f"{wanted_roms(pack, language)}. {NOTHING_CHANGED}"
+    )
+
+
+def rom_refused(problem: str, pack: Pack, language: str) -> str:
+    return (
+        f"Your ROM: {problem}\n\nTo play in {LANGUAGES[language]}, choose your own copy of "
+        f"{wanted_roms(pack, language)}. {NOTHING_CHANGED}"
+    )
+
+
+def rom_lacks(release: Release, pack: Pack, language: str) -> str:
+    return (
+        f"Your ROM is {release.label}. Its text is in {names(release.languages)}, not in {LANGUAGES[language]}. "
+        f"To play in {LANGUAGES[language]}, choose your own copy of {wanted_roms(pack, language)}. "
         f"{NOTHING_CHANGED}"
+    )
+
+
+def rom_or_language(release: Release, language: str) -> str:
+    """Asked when the ROM just chosen does not hold the language chosen before."""
+    if len(release.languages) == 1:
+        take = f"use this ROM and play in {names(release.languages)}"
+    else:
+        take = "use this ROM and choose the language again"
+    return (
+        f"This is {release.label}. Its text is in {names(release.languages)}, not in {LANGUAGES[language]}, which "
+        f"you chose.\n\nPress OK to {take}, or Cancel to choose another ROM."
+    )
+
+
+def rom_right(release: Release) -> str:
+    return f"This is {release.label}: the mod's text will be in {names(release.languages)}."
+
+
+def rom_of_another_game(title: str, pack: Pack) -> str:
+    return f"This is {title}. Needed here: {wanted_roms(pack)}."
+
+
+def rom_unknown(pack: Pack, sha1: str) -> str:
+    return f"This is not {wanted_roms(pack)}. (Its SHA-1 is {sha1}.)"
+
+
+def rom_changed(release: Release, sha1: str) -> str:
+    return (
+        f"This looks like {release.label}, but it was changed: a patch, a translation or a bad copy. The right "
+        f"file has the SHA-1 {release.sha1}; this one has {sha1}."
     )
 
 
@@ -210,7 +258,7 @@ def unexpected(error: BaseException) -> str:
 def installed(
     pack: Pack,
     before: str | None,
-    languages: tuple[str, ...],
+    release: Release,
     reused: bool,
     loader_ready: bool,
 ) -> str:
@@ -221,8 +269,7 @@ def installed(
     else:
         what = f"is updated from {before}"
     text = f"{pack.title} {pack.version} {what}."
-    if tells_languages(languages):
-        text += f" Its text is in {languages_text(pack, languages)}."
+    text += f" Its text is in {names(release.languages)}."
     return text if loader_ready else f"{text}\n\n{FIRST_START}"
 
 

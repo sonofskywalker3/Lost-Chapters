@@ -13,7 +13,8 @@ from typing import Any
 from legacy.common.binary import Rom
 
 from . import fields, layout
-from .text import string_at_pointer, strip_icon
+from .regions import region_of, where
+from .text import name_at_pointer, strip_icon
 
 Row = dict[str, Any]
 
@@ -23,33 +24,31 @@ AI_EMPTY = 0xFF
 SPELL_CHANCE_DENOMINATOR = 200
 ABILITY_CHANCE_DENOMINATOR = 128
 ITEM_CAST_EFFECT = "cast_spell"
-_NAME_TABLES = {
-    "key_item": layout.KEY_ITEM_NAME_TABLE,
-    "item": layout.ITEM_NAME_TABLE,
-    "weapon": layout.WEAPON_NAME_TABLE,
-    "armor": layout.ARMOR_NAME_TABLE,
-}
 
 
-def _name(rom: Rom, table: int, record_size: int, index: int) -> str:
-    return strip_icon(string_at_pointer(rom, table + record_size * index))
+def _name_record(rom: Rom, kind: str, index: int) -> int:
+    """Where the name record of a key item, item, weapon or armour piece is."""
+    number = layout.FIRST_NAME[kind] + index
+    return where(rom).name_table + region_of(rom).name_record_size * number
 
 
 def monster_name(rom: Rom, monster_id: int) -> str:
-    return string_at_pointer(rom, layout.MONSTER_NAME_TABLE + 4 * monster_id)
+    return name_at_pointer(rom, where(rom).monster_name_table + 4 * monster_id)
 
 
 def spell_name(rom: Rom, spell_id: int) -> str:
-    return _name(rom, layout.SPELL_NAME_TABLE, layout.SPELL_NAME_RECORD_SIZE, spell_id)
+    at = where(rom).spell_name_table + layout.SPELL_NAME_RECORD_SIZE * spell_id
+    return strip_icon(name_at_pointer(rom, at))
 
 
 def content_name(rom: Rom, kind: str, index: int) -> str:
     """Name of a key item, item, weapon or armour piece."""
-    return _name(rom, _NAME_TABLES[kind], layout.NAME_RECORD_SIZE, index)
+    return strip_icon(name_at_pointer(rom, _name_record(rom, kind, index)))
 
 
-def _description(rom: Rom, table: int, index: int) -> str:
-    return string_at_pointer(rom, table + layout.NAME_RECORD_SIZE * index + 8)
+def _description(rom: Rom, kind: str, index: int) -> str:
+    last = region_of(rom).name_record_size - 4  # the record's last pointer
+    return name_at_pointer(rom, _name_record(rom, kind, index) + last)
 
 
 def _unknown(rom: Rom, row: Row, base: int, offsets: tuple[int, ...]) -> None:
@@ -96,22 +95,24 @@ def read_monster(rom: Rom, monster_id: int) -> Row:
     row: Row = {"id": monster_id, "name": monster_name(rom, monster_id)}
     row.update(
         read_monster_row(
-            rom, layout.MONSTER_TABLE + layout.MONSTER_RECORD_SIZE * monster_id
+            rom, where(rom).monster_table + layout.MONSTER_RECORD_SIZE * monster_id
         )
     )
     if row["drop_type"] != "none":
         row["drop_name"] = content_name(rom, row["drop_type"], row["drop_id"])
     row["size"] = fields.id_name(
-        rom.u8(layout.MONSTER_SIZE_TABLE + monster_id), fields.MONSTER_SIZES
+        rom.u8(where(rom).monster_size_table + monster_id), fields.MONSTER_SIZES
     )
     row["is_guest_boss"] = (
         layout.FIRST_EXTRA_MONSTER <= monster_id <= layout.LAST_BOSS_MONSTER
     )
-    row["attack_animation"] = rom.u8(layout.MONSTER_ATTACK_ANIMATION_TABLE + monster_id)
-    row["ai"] = rom.u8(layout.MONSTER_AI_INDEX_TABLE + monster_id)
+    row["attack_animation"] = rom.u8(
+        where(rom).monster_attack_animation_table + monster_id
+    )
+    row["ai"] = rom.u8(where(rom).monster_ai_index_table + monster_id)
     row["sprite"] = f"sprites/monsters/{monster_id:02x}.png"
     # the background its bestiary picture is shown on (the record names the monster itself)
-    record = layout.BESTIARY_TABLE + layout.BESTIARY_RECORD_SIZE * monster_id
+    record = where(rom).bestiary_table + layout.BESTIARY_RECORD_SIZE * monster_id
     if rom.u8(record) == monster_id:
         row["bestiary_background"] = rom.u8(record + 1)
     return row
@@ -147,9 +148,9 @@ def read_ai_row(rom: Rom, offset: int) -> Row:
 
 
 def read_ai(rom: Rom, monster_id: int) -> Row:
-    index = rom.u8(layout.MONSTER_AI_INDEX_TABLE + monster_id)
+    index = rom.u8(where(rom).monster_ai_index_table + monster_id)
     row: Row = {"monster": monster_id, "ai": index}
-    row.update(read_ai_row(rom, layout.AI_TABLE + layout.AI_RECORD_SIZE * index))
+    row.update(read_ai_row(rom, where(rom).ai_table + layout.AI_RECORD_SIZE * index))
     for operation in row["operations"]:
         if "queue" in operation:
             operation["queue_names"] = [
@@ -185,7 +186,9 @@ def read_spell_animation(rom: Rom, spell_id: int) -> Row:
     Two spells that share the art offset are drawn with the same effect, so a stand-in for an
     ability can be picked by looking for another spell with the same ``art_offset``.
     """
-    base = layout.SPELL_ANIMATION_TABLE + layout.SPELL_ANIMATION_RECORD_SIZE * spell_id
+    base = (
+        where(rom).spell_animation_table + layout.SPELL_ANIMATION_RECORD_SIZE * spell_id
+    )
 
     def pointer(offset: int) -> int | None:
         return rom.gba_pointer(offset) if rom.is_gba_pointer(offset) else None
@@ -202,11 +205,14 @@ def read_spell_animation(rom: Rom, spell_id: int) -> Row:
 def read_spell(rom: Rom, spell_id: int) -> Row:
     row: Row = {"id": spell_id, "name": spell_name(rom, spell_id)}
     if spell_id < layout.FIRST_MONSTER_ABILITY:  # abilities have no description text
-        row["description"] = string_at_pointer(
-            rom, layout.SPELL_NAME_TABLE + layout.SPELL_NAME_RECORD_SIZE * spell_id + 4
+        row["description"] = name_at_pointer(
+            rom,
+            where(rom).spell_name_table + layout.SPELL_NAME_RECORD_SIZE * spell_id + 4,
         )
     row.update(
-        read_spell_row(rom, layout.SPELL_TABLE + layout.SPELL_RECORD_SIZE * spell_id)
+        read_spell_row(
+            rom, where(rom).spell_table + layout.SPELL_RECORD_SIZE * spell_id
+        )
     )
     row["is_monster_ability"] = spell_id >= layout.FIRST_MONSTER_ABILITY
     row["animation"] = read_spell_animation(rom, spell_id)
@@ -230,12 +236,12 @@ def read_spells(rom: Rom) -> list[Row]:
 
 def read_item(rom: Rom, item_id: int) -> Row:
     """Decode one 16-byte consumable record plus the spell it casts in battle."""
-    base = layout.ITEM_TABLE + layout.ITEM_RECORD_SIZE * item_id
+    base = where(rom).item_table + layout.ITEM_RECORD_SIZE * item_id
     effect = fields.id_name(rom.u8(base + 2), fields.ITEM_FIELD_EFFECTS)
     row: Row = {
         "id": item_id,
         "name": content_name(rom, "item", item_id),
-        "description": _description(rom, layout.ITEM_NAME_TABLE, item_id),
+        "description": _description(rom, "item", item_id),
         "sort_order": rom.u16(base),
         "field_effect": effect,
         "target": fields.bit_names(rom.u8(base + 3), fields.TARGETS),
@@ -244,7 +250,7 @@ def read_item(rom: Rom, item_id: int) -> Row:
         "power": rom.u16(base + 6),
         "price": rom.u32(base + 8),
         "sell_price": rom.u32(base + 12),
-        "battle_spell": rom.u16(layout.ITEM_BATTLE_SPELL_TABLE + 2 * item_id),
+        "battle_spell": rom.u16(where(rom).item_battle_spell_table + 2 * item_id),
     }
     if effect == ITEM_CAST_EFFECT:
         row["field_spell"] = row["power"]
@@ -310,38 +316,34 @@ def read_armor_row(rom: Rom, base: int) -> Row:
 
 
 def read_weapon(rom: Rom, weapon_id: int) -> Row:
-    raw_name = string_at_pointer(
-        rom, layout.WEAPON_NAME_TABLE + layout.NAME_RECORD_SIZE * weapon_id
-    )
+    raw_name = name_at_pointer(rom, _name_record(rom, "weapon", weapon_id))
     row: Row = {
         "id": weapon_id,
         "name": content_name(rom, "weapon", weapon_id),
         # the weapon's kind (sword, axe, staff...) is the icon code that starts its name
         "type_icon": raw_name[1 : raw_name.index("}")] if raw_name[:1] == "{" else "",
-        "description": _description(rom, layout.WEAPON_NAME_TABLE, weapon_id),
+        "description": _description(rom, "weapon", weapon_id),
     }
     row.update(
         read_weapon_row(
-            rom, layout.WEAPON_TABLE + layout.EQUIPMENT_RECORD_SIZE * weapon_id
+            rom, where(rom).weapon_table + layout.EQUIPMENT_RECORD_SIZE * weapon_id
         )
     )
     return row
 
 
 def read_armor(rom: Rom, armor_id: int) -> Row:
-    raw_name = string_at_pointer(
-        rom, layout.ARMOR_NAME_TABLE + layout.NAME_RECORD_SIZE * armor_id
-    )
+    raw_name = name_at_pointer(rom, _name_record(rom, "armor", armor_id))
     row: Row = {
         "id": armor_id,
         "name": strip_icon(raw_name),
         # The game picks the equipment slot from the icon code that starts the name.
         "slot_icon": raw_name[1 : raw_name.index("}")] if raw_name[:1] == "{" else "",
-        "description": _description(rom, layout.ARMOR_NAME_TABLE, armor_id),
+        "description": _description(rom, "armor", armor_id),
     }
     row.update(
         read_armor_row(
-            rom, layout.ARMOR_TABLE + layout.EQUIPMENT_RECORD_SIZE * armor_id
+            rom, where(rom).armor_table + layout.EQUIPMENT_RECORD_SIZE * armor_id
         )
     )
     return row

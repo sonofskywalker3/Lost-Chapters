@@ -9,6 +9,7 @@ from PIL import Image
 from legacy.common.binary import Rom
 
 from . import layout, maps, tilesets
+from .regions import where
 
 Row = dict[str, Any]
 
@@ -21,7 +22,7 @@ def exit_list_sizes(rom: Rom) -> dict[int, int]:
     """Number of exit records of every map, from the distance to the next exit list."""
     starts: dict[int, int] = {}
     for map_id in range(layout.MAP_COUNT):
-        base = layout.MAP_MISC_TABLE + layout.MAP_MISC_RECORD_SIZE * map_id
+        base = where(rom).map_misc_table + layout.MAP_MISC_RECORD_SIZE * map_id
         if rom.is_gba_pointer(base):
             starts[map_id] = rom.gba_pointer(base)
     ordered = sorted(set(starts.values()))
@@ -97,7 +98,7 @@ def build_map(
             exits.append(
                 {"x": feature["x"], "y": feature["y"], **records[feature["exit"]]}
             )
-    misc = layout.MAP_MISC_TABLE + layout.MAP_MISC_RECORD_SIZE * map_id
+    misc = where(rom).map_misc_table + layout.MAP_MISC_RECORD_SIZE * map_id
     floor = maps.read_floor_record(rom, map_id)
     row: Row = {
         "id": map_id,
@@ -124,7 +125,7 @@ def build_map(
         "encounters": "encounters.json",
         "music": rom.u16(misc + 4),
         "encounter_rate": rom.u16(misc + 6),
-        "battle_background": rom.u8(layout.BATTLE_BACKGROUND_TABLE + map_id),
+        "battle_background": rom.u8(where(rom).battle_background_table + map_id),
     }
     if header.map_type == tilesets.MAP_TYPE_DUNGEON:
         row["room"] = [int(bool(word & tilesets.ROOM_FLAG)) for word in words]

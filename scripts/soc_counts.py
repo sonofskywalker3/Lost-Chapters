@@ -185,7 +185,7 @@ def wanted(
     copies = [
         m
         for m in monsters[: soc_monsters.FIRST_NEW]
-        if m["name"] in soc_monsters.REUSED_BASE
+        if m["id"] in soc_monsters.REUSED_BASE
     ]
     field = _field_groups(export, gba_dir)
     skies = len(set(soc_sky.SKY_FLOORS.values()))

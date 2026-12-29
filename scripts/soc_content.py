@@ -1,8 +1,9 @@
 """What a Dawn of Souls chest or event gives, as FF1 Pixel Remaster content ids.
 
 The PR's ``content`` table gives every item, weapon and armour a content id (FF1 PR 1.2.1.0:
-type 1 item, 2 weapon, 3 armour), named by a text key. Dawn of Souls content is matched to it by
-English name; what the PR lacks is listed so the builder can add rows for it (``soc_items``).
+type 1 item, 2 weapon, 3 armour), named by a text key. Dawn of Souls content is matched to it by its
+number (``soc_names``), which says the name the build knows it by; what the PR lacks is listed so the
+builder can add rows for it (``soc_items``).
 """
 
 from __future__ import annotations
@@ -11,9 +12,12 @@ import csv
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import soc_inputs
+
+if TYPE_CHECKING:
+    import soc_names
 
 MASTER_DIR = Path("master") / "Assets/GameAssets/Serial/Data/Master"
 CONTENT_TYPES = {"item": "1", "weapon": "2", "armor": "3"}
@@ -52,6 +56,8 @@ class Contents:
 
     ids: dict[tuple[str, str], int]
     missing: dict[tuple[str, int], str] = field(default_factory=dict)
+    # what the build calls each of the ROM's things (None: what the record calls it)
+    known: soc_names.Names | None = None
 
     def add(self, kind: str, name: str, content_id: int) -> None:
         self.ids[(CONTENT_TYPES[kind], norm(name))] = content_id
@@ -60,7 +66,10 @@ class Contents:
         """(content id, count) for a GBA content record, or None when the PR lacks it."""
         if c["type"] == GIL:
             return GIL_CONTENT_ID, c["amount"]
-        key = (CONTENT_TYPES[c["type"]], norm(c["name"]))
+        name = c["name"]
+        if self.known is not None and "own_name" not in c:  # not from soc_names.read
+            name = self.known.known_as(c["type"], c["id"]) or name
+        key = (CONTENT_TYPES[c["type"]], norm(name))
         if key not in self.ids:
             self.missing[(c["type"], c["id"])] = c["name"]
             return None
@@ -85,4 +94,8 @@ def pr_contents(
 def load(export: Path) -> Contents:
     with (export / MASTER_DIR / "content.csv").open(encoding="utf-8", newline="") as f:
         rows = list(csv.reader(f))
-    return pr_contents(rows[0], rows[1:], read_text(export))
+    import soc_names
+
+    out = pr_contents(rows[0], rows[1:], read_text(export))
+    out.known = soc_names.names(export)
+    return out

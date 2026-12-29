@@ -11,7 +11,7 @@ calls, and all 2^24 low states are tried (``shared_odds``). Layout 1 rolls the L
 within one unit per built party holding it (exact where the tier's total holds it). Every party, tier and draw is listed when it
 differs; ``--plant`` doubles one built weight first, to show the comparison can fail.
 
-    uv run python scripts/soc_odds_cmp.py <build out> --rom <Dawn of Souls (USA).gba>
+    uv run python scripts/soc_odds_cmp.py <build out> --rom <the ROM it was built from>
 """
 
 from __future__ import annotations
@@ -34,22 +34,23 @@ from soc_modwriter import mod_files
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from legacy.common.binary import Rom
+from legacy.ff1.regions import open_rom, where
 
 LOG = logging.getLogger("soc_odds_cmp")
-FORMATION_TABLE, FORMATION_SIZE = 0x2288B4, 20  # ROM 0x08074B06: 0x082288B4 + 20 x id
+FORMATION_SIZE = 20  # ROM 0x08074B06: 0x082288B4 + 20 x id
 GROUPS, GROUP_AT, GROUP_SIZE = 4, 4, 4  # group +0 monster, +1 min, +2 max
 END_OF_GROUPS = 0xFF
 # what the set-up places: one running count against a cap by layout byte (record +0; jump table
 # 0x08074A5C: 0 and 5 -> 9, 2 -> 4, 3, 4, 6 -> 1), groups in order, a group cut at the cap; layout 1
 # (0x08074CF4) counts large (size byte 0x08223644 + monster nonzero) and small apart: 2 and 6
 TOTAL_CAP = {0: 9, 2: 4, 3: 1, 4: 1, 5: 9, 6: 1}
-SPLIT_LAYOUT, SIZE_TABLE, SPLIT_CAP = 1, 0x223644, {True: 2, False: 6}
+SPLIT_LAYOUT, SPLIT_CAP = 1, {True: 2, False: 6}
 # the random routine 0x080696AC: x = x * (literal 0x080696C0) + 7; layout 1 reads the low byte
-RAND_MULT_LITERAL, RAND_ADD, LOW_BYTE = 0x0696C0, 7, 0xFF
+RAND_ADD, LOW_BYTE = 7, 0xFF
 STATE_BITS = (
     24  # the other layouts read bits 16-23: only bits 0-23 before a call reach them
 )
-SLOT_TABLE, SLOT_ROLLS, SLOTS = 0x2170A0, 64, 8
+SLOT_ROLLS, SLOTS = 64, 8
 TIERS = 4
 BYTE_VALUES = 256
 FIRST_NEW = (
@@ -66,7 +67,12 @@ def groups(rom: Rom, fid: int) -> list[tuple[int, int, int]]:
     """(GBA monster, min, max) per group, as the battle set-up loops them."""
     out = []
     for g in range(GROUPS):
-        at = FORMATION_TABLE + FORMATION_SIZE * fid + GROUP_AT + GROUP_SIZE * g
+        at = (
+            where(rom).formation_table
+            + FORMATION_SIZE * fid
+            + GROUP_AT
+            + GROUP_SIZE * g
+        )
         monster = rom.u8(at)
         if monster == END_OF_GROUPS:
             break
@@ -87,7 +93,7 @@ def split_combos(
     (0x08074D30), and each monster placed calls 0x080696AC once more (0x08076604, its 0x0807669C
     call); the low byte of x * mult + 7 depends only on the low byte before it, so one starting
     low byte fixes the whole formation: all 256 are tried."""
-    mult = rom.u32(RAND_MULT_LITERAL) & LOW_BYTE
+    mult = rom.u32(where(rom).random_multiplier) & LOW_BYTE
     out: dict[Party, Fraction] = {}
     empty = Fraction(0)
     for start in range(BYTE_VALUES):
@@ -95,7 +101,7 @@ def split_combos(
         for monster, low, high in groups(rom, fid):
             state = (state * mult + RAND_ADD) & LOW_BYTE
             count = low + state % (high - low + 1)
-            size = rom.u8(SIZE_TABLE + monster) != 0
+            size = rom.u8(where(rom).monster_size_table + monster) != 0
             while count and room[size]:
                 state = (state * mult + RAND_ADD) & LOW_BYTE
                 room[size] -= 1
@@ -144,7 +150,7 @@ def combos(
     rom: Rom, fid: int, pr: dict[int, int]
 ) -> tuple[dict[Party, Fraction], Fraction]:
     """Each party the formation can field, with its chance; and the chance of an empty roll."""
-    lay = rom.u8(FORMATION_TABLE + FORMATION_SIZE * fid)
+    lay = rom.u8(where(rom).formation_table + FORMATION_SIZE * fid)
     if lay == SPLIT_LAYOUT:
         return split_combos(rom, fid, pr)
     out: dict[Party, Fraction] = {}
@@ -154,7 +160,7 @@ def combos(
     cap = TOTAL_CAP.get(lay, 0)
     if sum(high > low for _, low, high in gs) > 1:
         ranges = tuple((low, high) for _, low, high in gs)
-        shared = shared_odds(ranges, cap, rom.u32(RAND_MULT_LITERAL))
+        shared = shared_odds(ranges, cap, rom.u32(where(rom).random_multiplier))
         for placed, chance in shared.items():
             held = Counter()
             for (monster, _, _), n in zip(gs, placed, strict=True):
@@ -246,7 +252,10 @@ def check(
     visits = json.loads((build / "visits.json").read_text(encoding="utf-8"))
     pr = pr_ids(build)
     party_of = parties(build)
-    odds = [rom.bytes_at(SLOT_TABLE, SLOT_ROLLS).count(s) for s in range(SLOTS)]
+    odds = [
+        rom.bytes_at(where(rom).slot_odds_table, SLOT_ROLLS).count(s)
+        for s in range(SLOTS)
+    ]
     if plant:
         key, tier, n = plant.split(":")
         visits["encounters"][key][int(tier)][int(n)][1] *= 2
@@ -285,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--rom", type=Path, required=True)
     p.add_argument("--plant", help="table@bg:tier:index, that built weight doubled")
     a = p.parse_args(argv)
-    rom = Rom(a.rom.read_bytes())
+    rom = open_rom(a.rom)
     tiers, n, bad, worst, empty = check(a.build, rom, a.plant)
     for line in bad:
         LOG.info("DIFF %s", line)
@@ -303,7 +312,9 @@ def main(argv: list[str] | None = None) -> int:
         float(worst),
         empty,
     )
-    return 1 if bad else 0
+    if not tiers:
+        LOG.error("the build has no encounter tables: nothing was compared")
+    return 1 if bad or not tiers else 0
 
 
 if __name__ == "__main__":

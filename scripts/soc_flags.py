@@ -347,7 +347,11 @@ def main(argv: list[str] | None = None) -> int:
     if missing:  # an empty scan would read as "no clash"
         log.error("no such folder: %s", ", ".join(missing))
         return 2
-    problems = clashes(game_flags(a.export), mod_flags(a.built, a.export))
+    mod = mod_flags(a.built, a.export)
+    if not any(mod.values()):
+        log.error("no save flag in %s: not a built mod?", a.built)
+        return 2
+    problems = clashes(game_flags(a.export), mod)
     for problem in problems:
         log.error("%s", problem)
     print(f"flags: {len(problems)} clash(es)")

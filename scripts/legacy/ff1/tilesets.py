@@ -39,6 +39,7 @@ from legacy.common.binary import Rom
 from legacy.common.errors import FormatError
 
 from . import layout
+from .regions import where
 from .sprites import (
     BLOCK_ARRANGEMENT,
     BLOCK_ART,
@@ -122,7 +123,7 @@ def _palette(rom: Rom, offset: int) -> tuple[gfx.Rgba, ...]:
 def read_tileset(rom: Rom, tileset_id: int) -> Tileset:
     if not 0 <= tileset_id < layout.TILESET_COUNT:
         raise FormatError(f"tileset {tileset_id} does not exist")
-    base = layout.TILESET_TABLE + layout.TILESET_RECORD_SIZE * tileset_id
+    base = where(rom).tileset_table + layout.TILESET_RECORD_SIZE * tileset_id
     cell_count, grid = read_block(rom, rom.gba_pointer(base), BLOCK_ARRANGEMENT)
     cell_count &= COUNT_MASK
     if cell_count != GRID_SIDE * GRID_SIDE or grid[0] != GRID_SIDE:
@@ -158,7 +159,7 @@ def door_pictures(rom: Rom, tileset: Tileset, map_type: int) -> Image.Image | No
     the room, in the outside palette."""
     dungeon = map_type == MAP_TYPE_DUNGEON
     palette = tileset.outside_palette if dungeon else tileset.palette
-    base = layout.TILESET_TABLE + layout.TILESET_RECORD_SIZE * tileset.tileset_id
+    base = where(rom).tileset_table + layout.TILESET_RECORD_SIZE * tileset.tileset_id
     if rom.u32(base + DOOR_STYLES) == 0:
         return None
     record = rom.gba_pointer(base + DOOR_STYLES)

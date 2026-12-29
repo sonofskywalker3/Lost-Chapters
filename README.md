@@ -13,7 +13,7 @@ The first pack is **Soul of Chaos** for FINAL FANTASY. It is a beta.
 
 | Pack | Game | Taken from | Version |
 | --- | --- | --- | --- |
-| Soul of Chaos | FINAL FANTASY (I) | Dawn of Souls, Game Boy Advance | 0.1.2 beta |
+| Soul of Chaos | FINAL FANTASY (I) | Dawn of Souls, Game Boy Advance | 0.1.3 beta |
 
 There is no game content in this download. The installer reads your own copy of the Pixel Remaster
 and your own copy of Dawn of Souls, and builds the pack on your computer from those.
@@ -53,13 +53,32 @@ Three things people may take for faults:
 ## What you need
 
 - **FINAL FANTASY Pixel Remaster on PC.** I made and checked this on the Microsoft Store (Xbox app)
-  version, 1.2.1.0. For Steam, read the next section first.
-- **Your own Dawn of Souls ROM, the USA version** ("Final Fantasy I & II: Dawn of Souls (USA)").
-  SHA-1 `6472695d69661490f78245e2982e1e676c080be7`. I can't supply it or tell you where to find it.
-- **English only for now.** Additional language support will be added in the next release. If the game is set to
-  another language, the new text is in English.
+  version, 1.2.1.0. For Steam, read [Steam](#steam) first.
+- **One Dawn of Souls ROM of your own**, from your region. One is enough: the pack is built from it alone, with that
+  version's own text and values. I can't supply it or tell you where to find it.
+
+  | Your ROM | Languages of the new text | SHA-1 |
+  | --- | --- | --- |
+  | Final Fantasy I & II: Dawn of Souls (USA) | English | `6472695d69661490f78245e2982e1e676c080be7` |
+  | Final Fantasy I & II: Dawn of Souls (Europe) | English, French, German, Italian, Spanish | `200c4aaae84720f56c8140f7e8d0086292121c4b` |
+  | Final Fantasy I, II Advance (Japan) (Rev 1) | Japanese | `3d1c580b9b3007f6f910d80f4c7421f5d2e19dbe` |
+
+  The first print of the Japanese version isn't supported yet, because I have no copy to work from. The installer tells
+  you if yours is that one.
 - About 1 GB of free disk space while it builds. The finished pack takes about 140 MB, of which about
   75 MB is the mod loader.
+
+## Languages
+
+The installer asks which language you play the game in, and tells you if your ROM doesn't have it. The European ROM
+puts in all five of its languages, and the game's own language setting decides which one you see. If the game is set to a
+language your ROM doesn't have, the new text is in English, or in Japanese with the Japanese ROM.
+
+The text is the original's own, so the European English is not quite the same as the American. It was written for a Game
+Boy Advance screen, and the languages other than American English have only had a short look in the game so far. **Some
+text boxes may overflow or break in odd places.** The ones I know of are in the notes of each
+[release](https://github.com/sonofskywalker3/Lost-Chapters/releases). If you find another, please tell me the language and
+where it was, with a screenshot if you can.
 
 ## Steam
 
@@ -71,8 +90,8 @@ playable, and a message in the game will tell you so. Either way, please send me
 what worked and what didn't, and it's how I can fix a version of the game I can't run myself. Back up
 your saves first.
 
-One player has run 0.1.0 on a Steam copy (game version 1.2.0). It installed, the game started with it, and they
-played as far as the entrance of the first dungeon. That's all I know about Steam so far.
+One player has played 0.1.1 on a Steam copy (game version 1.2.0) through the whole first dungeon, Earthgift Shrine, and
+it went smoothly. That's all I know about Steam so far.
 
 The installer finds a Steam copy too, but asks you to tick a box first, because I have never tested it
 there. It also copies your Steam saves to `%LOCALAPPDATA%\LostChapters\save-backups` before it changes anything.
@@ -84,12 +103,12 @@ This is for the PC version only. It does not work on Switch or any other console
 ## Install
 
 1. **Back up your saves.** See [Saves](#saves).
-2. Download `LostChapters-0.1.2.zip` (about 71 MB) from
+2. Download `LostChapters-0.1.3.zip` (about 71 MB) from
    [Releases](https://github.com/sonofskywalker3/Lost-Chapters/releases) and unpack it into a folder of its own.
 3. Close the game and start `LostChapters.exe`. Windows will probably warn you: see
    [The Windows warning](#the-windows-warning).
-4. Choose your game (the installer usually finds it by itself), tick Soul of Chaos, choose your ROM, choose where
-   your saves go, and press Install. It took about 5 minutes on my computer. A slower computer needs longer.
+4. Choose your game (the installer usually finds it by itself), tick Soul of Chaos, choose your language and your ROM,
+   choose where your saves go, and press Install. It took about 5 minutes on my computer. A slower computer needs longer.
 5. Start the game as you always do. **The first start is slow**, several minutes on some computers,
    and needs the internet: the mod loader prepares itself once. Leave it alone until the title screen comes up.
 
@@ -102,8 +121,8 @@ had BepInEx, your settings are left alone.
 
 **To update**, run the new version's installer, choose your ROM again and press Update. You don't need a new game: a save
 from an older version is moved over when you load it, and the file changes only when you save. Don't go back to an older
-version with it after that. If you installed another language with 0.1.1, you need that region's ROM again
-alongside the USA one.
+version with it after that. If you added languages with 0.1.0 or 0.1.1, you no longer need two ROMs: choose the one that
+has the language you play in.
 
 **Check and repair** in the installer looks at every file it put in and puts back what is missing or changed.
 
@@ -118,7 +137,7 @@ Windows may show a blue box saying it protected your PC from an unknown publishe
 have the file I published, open PowerShell in the folder with the zip and run
 
 ```
-Get-FileHash .\LostChapters-0.1.2.zip
+Get-FileHash .\LostChapters-0.1.3.zip
 ```
 
 It should show the SHA-256 in the notes of [the release](https://github.com/sonofskywalker3/Lost-Chapters/releases) you downloaded.
@@ -235,8 +254,10 @@ What it hasn't had is a person playing it through. I'm only just starting to pla
 tell you how all of it feels just yet, but so far it's just like I remember. Tell me anything that feels
 off to you in the comments/issues.
 
-All of this was on the Microsoft Store version, 1.2.1.0. On Steam, one player got as far as the entrance of the
-first dungeon with 0.1.0, and nothing past that has been tried. Not tested at all: Steam Deck, Linux.
+All of this was on the Microsoft Store version, 1.2.1.0, and nearly all of it in English, with the USA ROM. The packs
+built from the European and the Japanese ROM were compared with those ROMs file by file, but only looked at briefly in the
+game. On Steam, one player has played through the first dungeon with 0.1.1, and nothing past that has been
+tried. Not tested at all: Steam Deck, Linux.
 
 Known problems are listed in the notes of each [release](https://github.com/sonofskywalker3/Lost-Chapters/releases).
 
@@ -278,7 +299,8 @@ thrilled, and you'd get full credit for your work.
 Lost Chapters gets better every time someone tries it and tells me what went wrong. Thank you!
 
 - **Yosituna**: tried the first beta on Steam, found the freeze at the Lich statue in the entrance of Earthgift
-  Shrine, and sent the log that led me straight to the fix in 0.1.1.
+  Shrine, and sent the log that led me straight to the fix in 0.1.1. Then played the whole shrine and found that
+  Optimize ignored the new gear and that the bestiary skipped number 129, both fixed in 0.1.3.
 
 ## Credits
 

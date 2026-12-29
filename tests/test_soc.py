@@ -7,6 +7,7 @@ import csv
 import dataclasses
 import io
 import json
+import shutil
 import sys
 from collections import Counter
 from pathlib import Path
@@ -485,8 +486,13 @@ def test_a_way_out_entered_from_a_room_is_on_the_rooms_layer() -> None:
     import soc_dungeon
 
     rooms = frozenset({(1, 1), (1, 2)})
-    out = soc_dungeon.with_room_exits(rooms, [(1, 0), (5, 5), (2, 2)], [(2, 2)])
-    assert out == rooms | {(1, 0)}  # (5, 5) is in a corridor; (2, 2) is the room's door
+    gba = {"width": 6, "height": 6, "collision": [0] * 36}
+    exits = [(1, 0), (0, 2), (5, 5), (2, 2)]
+    gba["collision"][2 * 6 + 1] = soc_floor.BLOCKED_ALL  # (1, 2): the room's outer wall
+    out = soc_dungeon.with_room_exits(rooms, exits, [(2, 2)], gba)
+    # (0, 2) only touches the wall, so the party falls there from the corridor; (5, 5) is in a
+    # corridor; (2, 2) is the room's door
+    assert out == rooms | {(1, 0)}
 
 
 def test_a_one_layer_map_walks_where_the_gba_does() -> None:
@@ -936,6 +942,47 @@ def test_the_bestiarys_copies_of_the_world_get_the_doors(tmp_path: Path) -> None
             assert cmp.compare_copy(name, plain, wrong, world, doors) != []
 
 
+@pytest.fixture
+def see_map_builds(tmp_path: Path) -> tuple[Path, Path, dict[str, Any]]:
+    """An export and a build with See Map's three copies of the world and the build's atlas for them; and the
+    built world. No doors, so that nothing but a missing file can differ."""
+    import soc_world_doors_cmp as cmp
+
+    export, built = tmp_path / "export", tmp_path / "built"
+    world = _world_map([1, 0, 0, 0], [])
+    world["tilesets"][0]["image"] = "W_soc.png"
+    for root in (export, built):
+        for name in cmp.SEE_MAPS:
+            path = root / cmp.SEE_MAP_RES / name / cmp.TILEMAP_FILE
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(world), encoding="utf-8")
+    (built / cmp.SEE_MAP_RES / "W_soc.png").touch()
+    assert cmp.see_map_problems(export, built, world, []) == []
+    return export, built, world
+
+
+def test_world_doors_compare_reports_a_missing_picture_of_see_maps_copies(
+    see_map_builds: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    import soc_world_doors_cmp as cmp
+
+    export, built, world = see_map_builds
+    (built / cmp.SEE_MAP_RES / "W_soc.png").unlink()
+    found = cmp.see_map_problems(export, built, world, [])
+    assert len(found) == len(cmp.SEE_MAPS) and all("W_soc.png" in f for f in found)
+
+
+def test_world_doors_compare_reports_a_build_without_see_maps_copies(
+    see_map_builds: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    import soc_world_doors_cmp as cmp
+
+    export, built, world = see_map_builds
+    shutil.rmtree(built / cmp.SEE_MAP_RES)
+    found = cmp.see_map_problems(export, built, world, [])
+    assert [f.partition(":")[0] for f in found] == list(cmp.SEE_MAPS)
+
+
 def _gba_dungeon_dir(tmp: Path) -> Path:
     """A tiny Dawn of Souls extract: one dungeon of three floors (the second a boss floor with a
     side map and an altar back to its own hub), a world map leading to its entrance."""
@@ -1242,6 +1289,7 @@ def test_the_chests_lines_are_the_roms(tmp_path: Path) -> None:
     lines = [""] * 0xF0 + ["%0 lay\nin it.", "Bags full.", "Nothing."]
     path = tmp_path / "text" / "lang" / "en.json"
     path.parent.mkdir(parents=True)
+    (tmp_path / "manifest.json").write_text(json.dumps({"languages": ["en", "de"]}))
     path.write_text(
         json.dumps({"dialogue": lines, "chest_gil": [" gil"]}), encoding="utf-8"
     )
@@ -1259,6 +1307,44 @@ def test_the_chests_lines_are_the_roms(tmp_path: Path) -> None:
         soc_floor.chest_text(tmp_path)
 
 
+def test_things_are_matched_by_number_whatever_the_rom_calls_them() -> None:
+    import soc_content
+    import soc_names
+
+    known = soc_names.Names({2: "Potion", 104: "Nunchaku"}, {1: "Goblin"})
+    records = [{"id": 1, "name": "ポーション"}, {"id": 5, "name": "ターボエーテル"}]
+    potion, new = soc_names.keyed(records, known, "item")
+    assert (potion["name"], potion["own_name"]) == ("Potion", "ポーション")
+    assert new["name"] == new["own_name"] == "ターボエーテル"
+    red_cap = [{"id": 55, "name": "あかいぼうし"}]
+    assert soc_names.keyed(red_cap, known, "armor")[0]["name"] == "Red Cap"
+    with pytest.raises(ValueError, match="new, but named like"):
+        soc_names.keyed([records[0], {"id": 5, "name": "Potion"}], known, "item")
+    contents = soc_content.Contents({("1", "potion"): 2}, known=known)
+    assert contents.lookup({"type": "item", "id": 1, "name": "ポーション"}) == (2, 1)
+    assert contents.lookup({"type": "item", "id": 5, "name": "ターボエーテル"}) is None
+    # (skills share a name, as six kinds of Gaze do: a name is one row)
+    for kind in ("item", "weapon", "armor", "monster", "key_item"):
+        rows = [r for n in range(256) if (r := soc_names.pr_number(kind, n))]
+        assert len(rows) == len(set(rows)), kind
+
+
+def test_every_name_the_build_goes_by_is_one_it_gives_a_thing() -> None:
+    import soc_items
+    import soc_names
+    import soc_weaponlooks
+
+    new = {
+        *soc_items.GEAR_EFFECTS,
+        *soc_items.DODGE_LOOK,
+        *soc_items.WEAR_CONDITION,
+        *soc_items.WEAR_RATE,
+        soc_items.MEGALIXIR_NAME,
+        *soc_weaponlooks.HELD_AS,
+    }
+    assert new == set(soc_names.LABELS.values())
+
+
 def test_new_gear_takes_the_place_kept_for_it_in_the_games_gear_order() -> None:
     import soc_sort
 
@@ -1268,6 +1354,73 @@ def test_new_gear_takes_the_place_kept_for_it_in_the_games_gear_order() -> None:
     assert soc_sort.rows_for(header, rows, pieces) == [["1002", "322"], ["1126", "335"]]
     with pytest.raises(ValueError, match="no place"):
         soc_sort.rows_for(header, rows, {("weapon", 66): 400})
+
+
+def _gear(tmp_path: Path, name: str, rows: list[tuple[int, int, int, int]]) -> Path:
+    """A folder with a weapon table of (id, sort_id, attack, accuracy) and an armour table without rows."""
+    folder = tmp_path / name / soc_build.MASTER_DIR
+    folder.mkdir(parents=True)
+    lines = ["id,sort_id,attack,accuracy_rate", *(",".join(map(str, r)) for r in rows)]
+    (folder / "weapon.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    armor = "1,1,1" if name == "export" else "20101,2,2"
+    (folder / "armor.csv").write_text(
+        f"id,sort_id,defense\n{armor}\n", encoding="utf-8"
+    )
+    return tmp_path / name
+
+
+def test_new_gear_stands_between_its_neighbours_in_strength_for_optimize(
+    tmp_path: Path,
+) -> None:
+    import soc_gear_rank as rank
+
+    game = [(1, 1, 0, 0), (2, 2, 10, 5), (3, 5, 20, 10), (4, 6, 30, 10)]
+    export = _gear(tmp_path, "export", game)
+    base = list(rank.table("weapon", export).values())
+    new = [
+        {"id": str(i), "attack": str(a), "accuracy_rate": str(h)}
+        for i, a, h in ((900, 20, 10), (901, 20, 5), (902, 99, 0))
+    ]
+    listed = {"2": 0, "900": 1, "3": 2, "4": 3, "901": 4, "902": 5}
+    # 900 equals base piece 3 and is listed before it; 902 is stronger than every base piece
+    placed = rank.places("weapon", base, new, listed)
+    assert placed == {"901": "3", "900": "4", "902": "7"}
+    with pytest.raises(ValueError, match="no number left"):
+        rank.places("weapon", base, [{**new[0], "attack": "15"}] * 3, listed)
+    with pytest.raises(ValueError, match="ranked above"):
+        rank.places(
+            "weapon", [*base, {**base[1], "id": "5", "sort_id": "9"}], new, listed
+        )
+
+    # 20102 is as strong as base piece 3, which Dawn of Souls lists just before it
+    good = _gear(tmp_path, "good", [(20101, 3, 20, 5), (20104, 7, 99, 0)])
+    assert rank.problems(good, export) == []
+    bad = _gear(tmp_path, "bad", [(20101, 2, 20, 5), (20104, 4, 99, 0), (4, 8, 30, 10)])
+    tied = _gear(tmp_path, "tied", [(20102, 4, 20, 10)])
+    assert rank.problems(tied, export) == [
+        "weapon 20102 (20, 10) ranks below 3 (20, 10)"
+    ]
+    found = rank.problems(bad, export)
+    assert "weapon 20101 shares 2 with 2" in found
+    assert "weapon 20104 (99, 0) ranks below 3 (20, 10)" in found
+    assert "weapon 4: the game's own number 6 is now 8" in found
+
+
+def test_the_gear_ranking_check_fails_when_it_compared_nothing(tmp_path: Path) -> None:
+    import soc_gear_rank as rank
+    from soc_modwriter import FILES_FOLDER
+
+    export = _gear(tmp_path, "export", [(1, 1, 0, 0), (2, 5, 10, 5)])
+    built = _gear(tmp_path / "mod", FILES_FOLDER, [(20101, 3, 5, 5)])
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    no_piece = "weapon: nothing compared, the build has no new piece"
+    no_table = "weapon: nothing compared, the export has no weapon table"
+    assert no_piece in rank.problems(empty, export)
+    assert no_table in rank.problems(built, empty)
+    # by hand it takes the mod folder as well as the folder of its files
+    assert rank.main([str(tmp_path / "mod"), "--export", str(export)]) == 0
+    assert rank.main([str(empty), "--export", str(export)]) == 1
 
 
 def test_a_one_layer_map_teaches_the_walking_layer_of_a_two_layer_schema() -> None:
@@ -2025,9 +2178,10 @@ def test_the_odds_check_rolls_and_cuts_counts_as_the_rom() -> None:
 
     import soc_odds_cmp as c
     from legacy.common.binary import Rom
+    from legacy.ff1.regions import USA
 
-    data = bytearray(c.FORMATION_TABLE + c.FORMATION_SIZE * 2)
-    at = c.FORMATION_TABLE
+    data = bytearray(USA.at.formation_table + c.FORMATION_SIZE * 2)
+    at = USA.at.formation_table
     # formation 0, layout 0 (nine): goblin 1-5, then wolf 5-5 past the cap of 9, then the end
     data[at + 4 : at + 16] = bytes([1, 1, 5, 0, 2, 5, 5, 0, 0xFF, 0, 0, 0])
     got, empty = c.combos(Rom(bytes(data)), 0, {})
@@ -2038,13 +2192,12 @@ def test_the_odds_check_rolls_and_cuts_counts_as_the_rom() -> None:
     # formation 1, layout 1: A 1-2 then B 0-1, both small. Each call of x * 0x6C078965 + 7 flips
     # the low byte's parity, and A's roll plus its 1 or 2 placements leave B's roll always even:
     # B never comes, where independent rolls would give it half the time
-    at = c.FORMATION_TABLE + c.FORMATION_SIZE
+    at = USA.at.formation_table + c.FORMATION_SIZE
     data[at] = c.SPLIT_LAYOUT
     data[at + 4 : at + 12] = bytes([1, 1, 2, 0, 2, 0, 1, 0])
     data[at + 12] = 0xFF
-    data[c.RAND_MULT_LITERAL : c.RAND_MULT_LITERAL + 4] = (0x6C078965).to_bytes(
-        4, "little"
-    )
+    literal = USA.at.random_multiplier
+    data[literal : literal + 4] = (0x6C078965).to_bytes(4, "little")
     got, empty = c.combos(Rom(bytes(data)), 1, {})
     assert empty == 0 and got == {((2, 1),): Fraction(1, 2), ((2, 2),): Fraction(1, 2)}
     # the other layouts' tied groups, here on the low byte: 1-2 of A never leave B a turn, and
@@ -2052,6 +2205,18 @@ def test_the_odds_check_rolls_and_cuts_counts_as_the_rom() -> None:
     odds = c.shared_odds(((1, 2), (0, 1)), 4, 0x65, 8)
     assert odds == {(1, 0): Fraction(1, 2), (2, 0): Fraction(1, 2)}
     assert c.shared_odds(((4, 5), (0, 1)), 4, 0x65, 8) == {(4, 0): Fraction(1)}
+
+
+def test_the_odds_check_does_not_pass_a_build_without_encounters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import soc_odds_cmp as c
+
+    (tmp_path / "visits.json").write_text('{"encounters": {}}', encoding="utf-8")
+    monkeypatch.setattr(c, "open_rom", lambda _path: None)
+    monkeypatch.setattr(c, "check", lambda *_: (0, 0, [], 0, 0))
+    monkeypatch.setattr(c, "mod_files", lambda path: Path(path))
+    assert c.main([str(tmp_path), "--rom", "x"]) == 1
 
 
 def test_a_formation_takes_a_base_layout_lowering_counts_to_fit() -> None:
@@ -2306,7 +2471,7 @@ def test_a_new_monster_is_listed_with_its_dungeons_doors_as_habitat() -> None:
     ]
     first = dict.fromkeys(b.rows([], {t: 0 for t in (
         "picture_book", "picture_book_group", "habitat_point_group", "habitat_point", b.LISTED)}), 1)  # fmt: skip
-    first |= {"picture_book": 130, "picture_book_group": 20128, b.LISTED: 130}
+    first |= {"picture_book": 130, "picture_book_group": 20128, b.LISTED: 129}
     out = b.rows(entries, first)
     book = out["picture_book"]
     assert [(r["id"], r["monster_id"], r["battle_backgroud_id"]) for r in book] == [
@@ -2320,7 +2485,7 @@ def test_a_new_monster_is_listed_with_its_dungeons_doors_as_habitat() -> None:
     assert out["habitat_point_group"][1]["point_max"] == "0"
     # the row's id is the mod's own; the number it is listed under counts on from the game's
     listed = [(r["id"], r["group"]) for r in out["picture_book_group"]]
-    assert listed == [("20128", "130"), ("20129", "131")]
+    assert listed == [("20128", "129"), ("20129", "130")]
 
 
 def _bestiary_tables(export: Path, **more: list[dict[str, str]]) -> None:
@@ -2463,6 +2628,26 @@ def test_the_bestiarys_places_are_held_against_the_built_battles(
     shown = {5: {1}, 6: {1, 900, 901}}
     assert len(cmp.compare(fought, shown, {900, 901})) == 3
     assert cmp.compare(fought, {5: {1, 900}, 6: {900}, 9: {900}}, {900, 901}) == []
+
+
+def test_a_quiet_floor_with_a_monster_set_is_a_difference(tmp_path: Path) -> None:
+    import soc_habitat_cmp as cmp
+
+    # 50 rolls; 51 has no rate, 52 no cell that rolls, 53 is in neither table; 54 is quiet in both files
+    sets = {50: "2", 51: "3", 52: "4", 53: "5", 54: "0"}
+    rolling, still = {"cells": ".a", "kinds": []}, {"cells": "..", "kinds": []}
+    visits = {
+        "step_rates": {"50": [1, 2], "51": [0, 0], "52": [1, 2]},
+        "cells": {"50": rolling, "51": rolling, "52": still},
+        "dungeons": [{"maps": {str(m): {"map": m} for m in sets}}],
+    }
+    (tmp_path / cmp.VISITS_FILE).write_text(json.dumps(visits), encoding="utf-8")
+    folder = tmp_path / soc_build.MASTER_DIR
+    folder.mkdir(parents=True)
+    rows = "".join(f"{m},{s}\n" for m, s in sets.items())
+    (folder / "map.csv").write_text(f"id,monster_set_id\n{rows}", encoding="utf-8")
+    found = cmp.quiet_with_set(tmp_path)
+    assert [f.partition(":")[0] for f in found] == ["map 51", "map 52", "map 53"]
 
 
 def test_a_dungeon_is_a_place_see_map_can_open(
@@ -3667,6 +3852,50 @@ def test_toy_towns_children_answer_by_the_visits_pattern() -> None:
             assert ms[to]["mnemonic"] == "Nop"
 
 
+@pytest.mark.parametrize(
+    ("effect", "icon"),
+    [
+        ("restore_mp", "<IC_DRAG>"),
+        ("elixir", "<IC_DRAG>"),
+        ("cast_spell", "<IC_BAG>"),
+        ("max_hp_up", "<IC_BAG>"),
+        ("faerie_tonic", "<IC_BAG>"),
+    ],
+)
+def test_a_new_item_has_the_icon_the_game_gives_its_kind(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, effect: str, icon: str
+) -> None:
+    import soc_content
+    import soc_items
+    import soc_names
+
+    names = {("1", "1"): "<IC_DRAG>Potion", ("1", "2"): "<IC_BAG>Antidote"}
+    items = {"1": {"id": "1"}, "2": {"id": "2"}}
+    record = {"id": 77, "name": "New Thing", "field_effect": effect}
+    [new] = soc_names.keyed([record], soc_names.Names({}, {}), soc_names.ITEM)
+    game = soc_items.Game({"item": items, "weapon": {}, "armor": {}}, {}, names, {}, {})
+    game.gba.update({"item": [new], "weapon": [], "armor": []})
+    game.headers["item"] = ["id"]
+    written: dict[str, str] = {}
+    for name in ("add_megalixir", "add_rows", "add_key_items"):
+        monkeypatch.setattr(soc_items, name, lambda *a, **k: None)
+    monkeypatch.setattr(soc_items, "load", lambda *a: game)
+    monkeypatch.setattr(soc_items, "job_groups", lambda *a: SimpleNamespace(added=[]))
+    looks = SimpleNamespace(write=lambda *a: None)
+    monkeypatch.setattr(soc_items.soc_weaponlooks, "WeaponLooks", lambda *a: looks)
+    monkeypatch.setattr(
+        soc_items, "item_row", lambda g, i, new_id, sp: {"id": str(new_id)}
+    )
+    monkeypatch.setattr(
+        soc_items, "add_text", lambda mod, export, text: written.update(text)
+    )
+    monkeypatch.setattr(soc_items, "held_flags", lambda *a: {})
+    monkeypatch.setattr(soc_items, "raiser", lambda g: {})
+    mod = SimpleNamespace(extra_files={})
+    soc_items.add_all(tmp_path, mod, soc_content.Contents({}, {}), tmp_path)
+    assert written["MSG_SOC_ITEM_NAME_77"] == icon + "New Thing"
+
+
 def test_an_mp_item_restores_charges_in_proportion_to_the_ether() -> None:
     import soc_items
 
@@ -3715,6 +3944,7 @@ def test_the_flags_command_fails_on_a_clash_and_passes_without_one(
     args = ["--export", str(tmp_path), "--built", str(tmp_path / "missing")]
     assert soc_flags.main(args) == 2  # a missing folder is an error, not "no clash"
     args = ["--export", str(tmp_path), "--built", str(tmp_path)]
+    assert soc_flags.main(args) == 2  # and so is an empty one
     monkeypatch.setattr(soc_flags, "mod_flags", lambda built, export: clean)
     assert soc_flags.main(args) == 0
     monkeypatch.setattr(soc_flags, "mod_flags", lambda built, export: clash)
@@ -5983,6 +6213,66 @@ def test_event_comparison_reports_a_dropped_command(tmp_path: Path) -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("mode", "cursor", "right_left", "same"),
+    [
+        (0x80, 1, False, True),
+        (0x80, 0, False, False),
+        (0, 1, False, False),
+        (1, 0, True, True),
+        (1, 0, False, False),
+    ],
+)
+def test_event_comparison_fails_on_a_prompt_asked_in_another_mode(
+    tmp_path: Path, mode: int, cursor: int, right_left: bool, same: bool
+) -> None:
+    """The Japanese surface pads start on Yes, the others on No: a count of prompts sees no difference."""
+    import soc_event_cmp
+    import soc_events
+    import soc_flags
+
+    (tmp_path / "gba/events").mkdir(parents=True)
+    commands = [
+        {"at": 0, "op": "yes_no", "mode": mode, "to_if_no": 8},
+        {"at": 8, "op": "end"},
+    ]
+    (tmp_path / "gba/events/13cc.json").write_text(
+        json.dumps({"offset": 0, "commands": commands}), encoding="utf-8"
+    )
+    flag = soc_events.mnemonic(
+        "SetFlag", (soc_flags.RIGHT_LEFT_FLAG,), (soc_events.SCENARIO_FLAG,)
+    )
+    script = [flag] * right_left + [soc_events.mnemonic("Select", (0, 0, cursor))]
+    (tmp_path / "mod").mkdir()
+    (tmp_path / "mod/sc_soc_ev_13cc_87.json").write_text(
+        json.dumps({"Mnemonics": script}), encoding="utf-8"
+    )
+    args = [str(tmp_path / "mod"), "--gba", str(tmp_path / "gba"), "--strict"]
+    assert soc_event_cmp.main(args) == (0 if same else 1)
+
+
+def test_prompt_modes_are_followed_through_a_script_and_counted() -> None:
+    import soc_event_prompts
+    import soc_events
+    import soc_flags
+
+    select = soc_events.mnemonic("Select", (0, 0, 1))
+    flag = (soc_flags.RIGHT_LEFT_FLAG,)
+    script = [
+        soc_events.mnemonic("SetFlag", flag, (soc_events.SCENARIO_FLAG,)),
+        soc_events.mnemonic("Nop"),
+        select,
+        soc_events.clear_flag(*flag),
+        select,
+    ]
+    built = soc_event_prompts.built_prompts([{"Mnemonics": script}])
+    assert built == {(True, True): 1, (True, False): 1}
+    yes, no = (False, False), (True, False)
+    count = Counter
+    assert not soc_event_prompts.difference(count({no: 3}), count({no: 2}))
+    assert soc_event_prompts.difference(count({yes: 1, no: 2}), count({yes: 2, no: 2}))
+
+
 def test_event_comparison_excuses_only_the_guarded_chests_two_commands(
     tmp_path: Path,
 ) -> None:
@@ -6294,6 +6584,18 @@ def test_event_audit_lists_operand_layouts_ff1_pr_never_uses() -> None:
         ("MsgFunfare", "+i0 -i2", {"sc_soc_ev_2371"})
     ]
     assert soc_event_layouts.unexplained(found) == found
+
+
+def test_event_audit_fails_on_an_unexplained_layout_only_when_strict(
+    tmp_path: Path,
+) -> None:
+    import soc_event_audit
+
+    _audit_tree(tmp_path / "pr", {"sc_war_7_1": [("Wait", ()), ("Exit", ())]})
+    _audit_tree(tmp_path / "mod", {"sc_soc_ev_1": [("Wait", (9,)), ("Exit", ())]})
+    args = [str(tmp_path / "mod"), "--pr", str(tmp_path / "pr")]
+    assert soc_event_audit.main(args) == 0
+    assert soc_event_audit.main([*args, "--strict"]) == 1
 
 
 @pytest.mark.parametrize(
@@ -7919,7 +8221,13 @@ def test_an_older_extract_is_named_before_the_build(tmp_path: Path) -> None:
     fields = soc_inputs.EXTRACT_FIELDS
     for name in fields:
         write(name, dict.fromkeys(fields[name], 1))
-    write(soc_inputs.MANIFEST, {"counts": {"maps": 2, "cloud_layers": 1}})
+    said = {"counts": {"maps": 2, "cloud_layers": 1}}
+    write(soc_inputs.MANIFEST, said)
+    old = f"{soc_inputs.MANIFEST} {soc_inputs.OLD.format('languages')}"
+    assert [g.name for g in soc_inputs.extract_gaps(tmp_path)] == [old]
+    write(soc_inputs.MANIFEST, {**said, "languages": ["en", "de"]})
+    for lang in ("en", "de"):
+        write(f"text/lang/{lang}.json", {"chest_gil": [" gil"]})
     write("maps/README.json", {})  # not a map
     write("maps/01.json", {"terrain": []})
     write("maps/02.json", {"terrain": []})

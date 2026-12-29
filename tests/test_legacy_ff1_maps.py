@@ -12,7 +12,8 @@ from legacy.common import gfx
 from legacy.common.binary import Rom
 from legacy.common.errors import FormatError
 from legacy.ff1 import layout, mapout, maps, tilesets
-from test_legacy_ff1 import ROM_PATH, Image, lz_literals, needs_rom
+from legacy.ff1.regions import USA
+from test_legacy_ff1 import Image, lz_literals, real_rom  # noqa: F401 (a fixture)
 
 
 def _tileset(outside: tuple[gfx.Rgba, ...] | None = None) -> tilesets.Tileset:
@@ -94,7 +95,7 @@ def _map_image() -> Image:
     image = Image()
     map_id = layout.FIRST_FLOOR_MAP
     grid = struct.pack("<IHH", 0, 2, 2) + struct.pack("<4H", 1, 2, 3, 4)
-    record = layout.MAP_TABLE + layout.MAP_RECORD_SIZE * map_id
+    record = USA.at.map_table + layout.MAP_RECORD_SIZE * map_id
     image.pointer(record, image.store(lz_literals(grid)))
     image.put(record + 4, struct.pack("<II", 5, tilesets.MAP_TYPE_DUNGEON))
     doors = image.store(bytes([7, 8, 1, 0]))
@@ -108,13 +109,13 @@ def _map_image() -> Image:
     features += struct.pack("<4H", maps.FEATURE_OBJECT, 0x2400, 8, 8)
     features += struct.pack("<4H", maps.FEATURE_SHOP, 3, 9, 9)
     features += struct.pack("<H", maps.FEATURE_END)
-    image.pointer(layout.MAP_FEATURE_TABLE + 4 * map_id, image.store(features))
+    image.pointer(USA.at.map_feature_table + 4 * map_id, image.store(features))
     exits = struct.pack("<IIHHIhH", 0x90, 1, 40, 56, 2, -1, 0)
     exits += struct.pack("<IIHHIhH", 0x91, 0, 16, 32, 0, maps.SAME_FLOOR, 0)
-    misc = layout.MAP_MISC_TABLE + layout.MAP_MISC_RECORD_SIZE * map_id
+    misc = USA.at.map_misc_table + layout.MAP_MISC_RECORD_SIZE * map_id
     image.pointer(misc, image.store(exits))
     image.put(misc + 4, struct.pack("<HH", 15, 4))
-    floor = layout.FLOOR_MAP_TABLE + layout.FLOOR_MAP_RECORD_SIZE * map_id
+    floor = USA.at.floor_map_table + layout.FLOOR_MAP_RECORD_SIZE * map_id
     image.put(floor, struct.pack("<BBH", 6, 1, 2))
     image.pointer(floor + 4, image.store(struct.pack("<IHHI", 1, 24, 40, 1)))
     image.pointer(floor + 8, image.store(struct.pack("<BBHBBH", 3, 4, 0, 5, 6, 1)))
@@ -151,7 +152,7 @@ def test_map_features_decode_every_type_in_order() -> None:
 
 def test_map_feature_of_unknown_type_is_rejected() -> None:
     image = Image()
-    image.pointer(layout.MAP_FEATURE_TABLE, image.store(struct.pack("<H", 9)))
+    image.pointer(USA.at.map_feature_table, image.store(struct.pack("<H", 9)))
     with pytest.raises(FormatError):
         maps.read_features(image.rom(), 0)
 
@@ -201,10 +202,8 @@ def test_render_layers_pastes_atlas_cells() -> None:
     assert picture.getpixel((5, 5)) == mapout.BACKDROP
 
 
-@needs_rom
 @pytest.mark.rom
-def test_rom_every_extra_map_decodes() -> None:
-    real_rom = Rom(ROM_PATH.read_bytes())
+def test_rom_every_extra_map_decodes(real_rom: Rom) -> None:  # noqa: F811
     for map_id in range(layout.FIRST_EXTRA_MAP, layout.LAST_EXTRA_MAP + 1):
         header = maps.read_header(real_rom, map_id)
         width, height, tiles = maps.read_grid(real_rom, header.grid_offset)

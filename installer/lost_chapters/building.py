@@ -16,15 +16,20 @@ import time
 import traceback
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
+from . import words
 from .gamefiles import NO_WINDOW, GameFolder, InstallError, hash_or_none, inside
-from .packs import LOADER_NEEDED, SOUL_OF_CHAOS, Pack, RomNeed
+from .packs import JAPAN, LOADER_NEEDED, SOUL_OF_CHAOS, Pack, Release
 
 log = logging.getLogger("lost_chapters")
 
 RUN_SCRIPT = "--run-script"
+PACKED = (".zip", ".7z", ".rar")
+BIGGEST_ROM = 1 << 26
+HEADER_CODE, HEADER_VERSION = slice(0xAC, 0xB0), 0xBC  # in a GBA ROM
+JAPAN_FIRST_PRINT = 0
 WORK_BYTES = 1 << 30  # a build needs about 500 MB
 LOOK_EVERY = 0.5  # seconds between looks at a running script
 LOADER_FOLDER, LOADER_NOTE = "loader", "loader.json"
@@ -43,7 +48,7 @@ class Resources:
     scripts: Path
     payload: Path
     home: Path
-    roms: dict[str, Path] = field(default_factory=dict)
+    rom: Path | None = None  # the one the player chose
 
     @property
     def copies(self) -> Path:
@@ -53,33 +58,43 @@ class Resources:
         return (self.payload / name).read_bytes()
 
 
-# --- ROMs --------------------------------------------------------------------------------------------
+# --- the ROM ------------------------------------------------------------------------------------------
 
 
-def needed_roms(pack: Pack, languages: tuple[str, ...]) -> list[RomNeed]:
-    wanted = [pack.rom, *(pack.languages[c][1] for c in languages)]
-    return list(dict.fromkeys(wanted))
-
-
-def check_rom(path: Path, need: RomNeed) -> str | None:
-    """None when the file is the ROM ``need`` asks for, else what is wrong, for the player."""
+def look_at_rom(path: Path, pack: Pack) -> tuple[Release | None, str]:
+    """Which of ``pack``'s ROMs the file is; or None, and what is wrong with it, for the player."""
     if not path.is_file():
-        return "There is no such file."
-    if path.suffix.lower() in (".zip", ".7z", ".rar"):
-        return "This is a packed file. Unpack it first and choose the .gba file in it."
-    data = path.read_bytes() if path.stat().st_size <= 1 << 26 else b""
+        return None, "There is no such file."
+    if path.suffix.lower() in PACKED:
+        return None, words.ROM_PACKED
+    data = path.read_bytes() if path.stat().st_size <= BIGGEST_ROM else b""
     sha1 = hashlib.sha1(data, usedforsecurity=False).hexdigest()
-    if sha1 == need.sha1:
-        return None
+    for release in pack.roms:
+        if release.sha1 == sha1:
+            return release, ""
     from legacy.common import rom
 
-    other = next((s for s in rom.SUPPORTED if s.sha1 == sha1), None)
-    if other:
-        return f"This is {other.title}. Needed here: {need.title}."
-    return (
-        f"This is not {need.title}, or it was changed (a patch, a translation, a bad copy). "
-        f"The right file has the SHA-1 {need.sha1}; this one has {sha1}."
-    )
+    if other := next((s for s in rom.SUPPORTED if s.sha1 == sha1), None):
+        return None, words.rom_of_another_game(other.title, pack)
+    code = data[HEADER_CODE].decode("ascii", "replace")
+    known = next((r for r in pack.roms if r.code == code), None)
+    if known is None:
+        return None, words.rom_unknown(pack, sha1)
+    if known is JAPAN and data[HEADER_VERSION] == JAPAN_FIRST_PRINT:
+        return None, words.ROM_JAPAN_FIRST
+    return None, words.rom_changed(known, sha1)
+
+
+def release_for(rom: Path | None, pack: Pack, language: str) -> Release:
+    """The release the player's ROM is, when the mod can be built from it in ``language``."""
+    if rom is None:
+        raise InstallError(words.rom_missing(pack, language))
+    release, problem = look_at_rom(rom, pack)
+    if release is None:
+        raise InstallError(words.rom_refused(problem, pack, language))
+    if language not in release.languages:
+        raise InstallError(words.rom_lacks(release, pack, language))
+    return release
 
 
 # --- the loader ----------------------------------------------------------------------------------------
@@ -122,26 +137,22 @@ class Step:
 
 
 def soul_of_chaos_steps(
-    game: GameFolder, roms: dict[str, Path], languages: tuple[str, ...], work: Path
+    game: GameFolder, rom: Path, work: Path
 ) -> tuple[list[Step], Path]:
     export, gba, out = work / "export", work / "rom", work / SOUL_OF_CHAOS.mod_folder
-    speech: list[object] = ["--languages", ",".join(languages)] if languages else []
-    for need, option in (("ff12_gba_eu", "--eu-rom"), ("ff12_gba_jp", "--jp-rom")):
-        if need in roms:
-            speech += [option, roms[need]]
     export_args = ("--game", game.root, "--out", export, "--groups", "*")
-    rom_args = ("extract", roms["ff12_gba_us"], gba, "--all")
+    rom_args = ("extract", rom, gba, "--all")
     build_args = ("--export", export, "--gba", gba, "--game", game.root, "--out", out)
     steps = [
         Step("Reading your game", "pr_export.py", export_args, 70, export, 855, True),
-        Step("Reading your ROM", "legacy/ff1", rom_args, 130, gba, 980),
+        Step("Reading your ROM", "legacy/ff1", rom_args, 130, gba, 4200),
         Step(
             "Building Soul of Chaos",
             "soc_build.py",
-            (*build_args, *speech, "soc"),
-            200 if languages else 140,
+            (*build_args, "soc"),
+            160,
             out.with_name(out.name + ".building"),
-            2600,
+            3000,
         ),
     ]
     return steps, out
@@ -179,14 +190,13 @@ def build(
     res: Resources,
     pack: Pack,
     game: GameFolder,
-    languages: tuple[str, ...],
+    rom: Path,
     work: Path,
     tell: Tell,
     cancelled: Cancelled,
 ) -> Path:
     """The pack's Magicite folder, built in ``work``. Nothing in the game's folder changes."""
-    roms = {n.key: res.roms[n.key] for n in needed_roms(pack, languages)}
-    steps, out = STEPS[pack.key](game, roms, languages, work)
+    steps, out = STEPS[pack.key](game, rom, work)
     total, before = sum(s.seconds for s in steps), 0
     for step in steps:
         share, done = step.seconds / total, before / total

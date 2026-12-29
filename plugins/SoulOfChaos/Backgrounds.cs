@@ -6,6 +6,7 @@ using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Last.Battle;
 using Last.Scene;
+using Last.UI.Common;
 using UnityEngine;
 
 namespace SoulOfChaos;
@@ -18,7 +19,9 @@ namespace SoulOfChaos;
 /// <c>BattleBackgroundController.CreateInstance</c> swaps the prefab's sprite for the recoloured one.
 /// The bestiary loads its backgrounds itself (<c>LoadBackgroundAsset</c> of <c>ExtraLibraryInfo</c>, opened from
 /// the title, and of <c>MenuExtraLibraryInfo</c>, opened from the field's menu: rva 0x78FBF0 and 0x891CC0,
-/// 1.2.1.0), so its entries take the recolour there.
+/// 1.2.1.0), so its entries take the recolour there. The set-up screen of a fight begun from the title's
+/// bestiary (<c>ArBattleTopController</c>) puts its painting in with a method of its own, <c>InstantiateBackGround</c>
+/// (rva 0xADE160), which ends in StartAnimation: the id is noted there too.
 /// </summary>
 internal static class Backgrounds
 {
@@ -48,6 +51,11 @@ internal static class Backgrounds
             prefix: new HarmonyMethod(typeof(Backgrounds), nameof(LoadPrefix)),
             postfix: new HarmonyMethod(typeof(Backgrounds), nameof(LoadPostfix))
         );
+        harmony.Patch(
+            AccessTools.Method(typeof(ArBattleTopController), nameof(ArBattleTopController.InstantiateBackGround), new[] { typeof(int) }),
+            prefix: new HarmonyMethod(typeof(Backgrounds), nameof(LoadPrefix)),
+            postfix: new HarmonyMethod(typeof(Backgrounds), nameof(SetUpPostfix))
+        );
         foreach (string m in new[]
         {
             nameof(BattleBackgroundController.CreateInstance),
@@ -67,10 +75,17 @@ internal static class Backgrounds
     private const int LooksAfterSwap = 600;
     private static int looksLeft; // while above 0, a sprite of the background named by LoadBackground is looked for
 
-    private static void LoadPrefix(int id)
+    private static void LoadPrefix(int __0)
     {
-        loading = id;
-        looksLeft = pictures.ContainsKey(id) ? LooksAfterSwap : 0;
+        loading = __0;
+        looksLeft = pictures.ContainsKey(__0) ? LooksAfterSwap : 0;
+    }
+
+    /// <summary>The set-up screen's painting is whole when its method ends: once swapped, the search is over, so that
+    /// it does not reach the background that is shown next.</summary>
+    private static void SetUpPostfix()
+    {
+        looksLeft = looksLeft < LooksAfterSwap ? 0 : looksLeft;
     }
 
     /// <summary>FF1 PR builds the background (CreateInstance) before it names the id (LoadBackground), and

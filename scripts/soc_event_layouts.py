@@ -3,7 +3,8 @@ match no use of the same command in FF1 PR's own scripts. C7's silent jingle was
 operand 0, FF1 PR's in operand 2), invisible to every comparison of commands by name.
 
 Each layout found is either explained below (read in the decompile or the plugin, with the reason) or listed as
-unexplained: an unexplained layout is a fault until someone reads what the slot does."""
+unexplained: an unexplained layout is a fault until someone reads what the slot does, and fails the
+audit's ``--strict``."""
 
 from __future__ import annotations
 
@@ -20,6 +21,12 @@ EXPLAINED = {
         "slots i1 i2 i3 i4",
     ): "iValues[1] -1: one cell above the entity (soc_event_kinds.ABOVE, the "
     "balloon); SetPos adds iValues[0]/[1] to the target's place (rva 0x97D5C0)",
+    (
+        "SetPos",
+        "slots i3 i4",
+    ): "onto the leader's cell on the member's own layer (soc_inn_scene.BESIDE_LEADER): with iValues[2] 0 "
+    "MoveEntityLayerWithWorldPosition (rva 0x9791B0) places it and returns before it sets a layer; FF1 PR's "
+    "inns place their members with layer 0 too, by cell",
     (
         "SetPos",
         "slots i0",

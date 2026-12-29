@@ -161,7 +161,7 @@ def add_all(game: Any, export: Path, mod: ModWriter) -> dict[int, str]:
             type_value=str(new_id),
         )
         content_rows.append([content[h] for h in content_header])
-        text[name_key(spell["id"])] = spell["name"]
+        text[name_key(spell["id"])] = spell["own_name"]
         game.new_abilities[spell["id"]] = str(new_id)
         if spell["type"] == FIXED_DAMAGE:
             fixed[str(new_id)] = int(spell["power"])
@@ -189,7 +189,7 @@ def add_all(game: Any, export: Path, mod: ModWriter) -> dict[int, str]:
             type_value=str(new_id),
         )
         content_rows.append([content[h] for h in content_header])
-        text[name_key(spell["id"])] = spell["name"]
+        text[name_key(spell["id"])] = spell["own_name"]
         game.new_abilities[spell["id"]] = str(new_id)
     add_rows(mod, export, "ability", rows)
     add_rows(mod, export, "content", content_rows)

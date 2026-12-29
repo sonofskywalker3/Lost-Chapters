@@ -29,6 +29,7 @@ from legacy.common import gfx
 from legacy.common.binary import Rom
 
 from . import layout
+from .regions import where
 from .sprites import BLOCK_ART, TILE_MASK, read_block
 from .tilesets import (
     ATLAS_CELLS,
@@ -61,7 +62,7 @@ class Animation:
 
 
 def read_animation(rom: Rom, tileset_id: int) -> Animation | None:
-    base = layout.TILESET_TABLE + layout.TILESET_RECORD_SIZE * tileset_id
+    base = where(rom).tileset_table + layout.TILESET_RECORD_SIZE * tileset_id
     if not rom.is_gba_pointer(base + ANIMATION_POINTER):
         return None
     entry = rom.gba_pointer(base + ANIMATION_POINTER)

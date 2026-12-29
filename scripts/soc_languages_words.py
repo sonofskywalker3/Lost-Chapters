@@ -54,6 +54,19 @@ def wording(value: str, lang: str) -> str | None:
     return name + (mark if m.group(2) else "")
 
 
+MOST_FLOORS = 99
+
+
+def english(value: str, lang: str) -> str | None:
+    """The English of a line of the mod's own that reads ``value`` in ``lang``; None: not one."""
+    if lang == "en":
+        return value if wording(value, lang) is not None else None
+    lines = [SAFE_PLACE]
+    for n in range(1, MOST_FLOORS + 1):
+        lines += [f"B{n}", f"B{n}{SAFE_MARK}"]
+    return next((line for line in lines if wording(line, lang) == value), None)
+
+
 FLOOR_REASON = "floor banner past B5: FF1 PR's own floor names continued"
 SAFE_REASON = "the mark of a map where Save and tents work: the mod's own (A48)"
 GAP_REASON = "the ROM lacks this line (the original's empty box): fixed"

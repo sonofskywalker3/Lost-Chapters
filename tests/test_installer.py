@@ -8,6 +8,7 @@ import shutil
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -22,8 +23,8 @@ from lost_chapters import (
     VERSION,
     building,
     changes,
+    main,
     operations,
-    packs,
     preflight,
     removing,
     state,
@@ -31,7 +32,6 @@ from lost_chapters import (
 )
 from lost_chapters.console import switched_off
 from lost_chapters.gamefiles import Cancelled, GameFolder, InstallError, inside, sha256
-from lost_chapters.main import parser
 from lost_chapters.packs import (
     BEPINEX_SETTINGS,
     EUROPE,
@@ -127,8 +127,9 @@ class World:
                 found[name] = path.read_bytes() if path.is_file() else None
         return found
 
-    def build(self, _res, _pack, _game, _languages, work: Path, *_: object) -> Path:
+    def build(self, _res, _pack, _game, rom: Path, work: Path, *_: object) -> Path:
         self.builds += 1
+        self.built_from = rom.name
         out = work / "SoulOfChaos"
         for name, content in self.files.items():
             (out / name).parent.mkdir(parents=True, exist_ok=True)
@@ -136,10 +137,14 @@ class World:
         return out
 
     def install(self, mod_saves: bool = False, **more: object) -> operations.Outcome:
-        languages = more.pop("languages", ())
+        language = more.pop("language", "en")
         return operations.install(
-            self.res, self.game(), SOUL_OF_CHAOS, languages, mod_saves, **more
+            self.res, self.game(), SOUL_OF_CHAOS, language, mod_saves, **more
         )
+
+    def put_in(self, rom: str | None) -> None:
+        """Chooses a made-up ROM: "us", "eu" or "jp"."""
+        self.res.rom = self.root.parent / f"{rom}.gba" if rom else None
 
 
 @pytest.fixture
@@ -156,7 +161,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(operations, "build", made.build)
     loader = (dict(LOADER_FILES), ["BepInEx/patchers"])
     monkeypatch.setattr(operations, "loader_files", lambda *_: loader)
-    monkeypatch.setattr(operations, "check_roms", lambda *_: None)
+    roms = {"us.gba": USA, "eu.gba": EUROPE, "jp.gba": JAPAN}
+    monkeypatch.setattr(building, "look_at_rom", lambda p, _: (roms[p.name], ""))
+    made.put_in("us")
     monkeypatch.setattr(changes, "MOVE_PAUSE", 0)
     return made
 
@@ -324,7 +331,7 @@ def test_a_cleanup_that_failed_is_finished_before_the_next_change(
 
     with monkeypatch.context() as patch:
         patch.setattr(changes, "move", held)
-        done = operations.install(world.res, game, SOUL_OF_CHAOS, (), False)
+        done = operations.install(world.res, game, SOUL_OF_CHAOS, "en", False)
         assert [p.name for p in done.kept] == ["mine.txt"]
         with pytest.raises(InstallError):  # still held: the next change does not begin
             removing.remove(game, SOUL_OF_CHAOS)
@@ -363,38 +370,41 @@ def test_the_mod_is_built_again_only_when_something_changed(world: World) -> Non
     (world.root / MOD / "a.json").unlink()
     operations.repair(world.res, world.game())
     assert world.builds == 2
-    world.install(languages=("de",))
+    world.put_in("eu")
+    world.install(language="de")
     assert world.builds == 3
+    world.put_in(None)  # the European ROM's build holds English as well
+    assert not world.install(language="en").built
     assert operations.check(world.game()) == {}
 
 
-def test_an_update_keeps_the_languages_that_are_installed(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(packs, "OTHER_LANGUAGES_OFFERED", False)
-    asked = []
-    monkeypatch.setattr(operations, "check_roms", lambda *a: asked.append(a[2]))
-    world.install(languages=("ja", "de"))
-    world.commit("two")
-    assert world.install().built  # nothing said about languages
-    assert asked == [("de", "ja")] * 2  # so their ROMs are asked for again
+def test_an_update_and_a_repair_keep_the_language_and_the_release(world: World) -> None:
+    world.put_in("eu")
+    world.install(language="fr")
     here = state.installed(world.game())[SOUL_OF_CHAOS.key]
-    assert here.languages == ("de", "ja")
-    removing.remove(world.game(), SOUL_OF_CHAOS)
-    world.install()
-    assert asked[-1] == ()
+    assert (here.language, here.languages, here.rom) == ("fr", EUROPE.languages, EUROPE.key)  # fmt: skip
+    world.commit("two")
+    world.put_in(None)
+    with pytest.raises(InstallError, match="was not chosen.*French.*Europe"):
+        world.install(language="fr")
+    world.put_in("us")
+    with pytest.raises(InstallError, match="USA release.*English, not in French"):
+        operations.repair(world.res, world.game())
+    world.put_in("eu")
+    operations.repair(world.res, world.game())
+    assert world.builds == 2 and operations.check(world.game()) == {}
 
 
-@pytest.mark.parametrize("offered", [False, True])
-def test_the_help_names_the_language_options_only_when_offered(
-    offered: bool, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("noted", "languages", "plays"), [([], ("en",), "en"), (["de"], ("en", "de"), "de")]
+)
+def test_what_an_older_version_installed_keeps_its_language(
+    noted: list[str], languages: tuple[str, ...], plays: str
 ) -> None:
-    monkeypatch.setattr(packs, "OTHER_LANGUAGES_OFFERED", offered)
-    shown = parser().format_help()
-    for option in ("--languages", "--eu-rom", "--jp-rom"):
-        assert (option in shown) == offered
-    given = parser().parse_args(["--languages", "de", "--eu-rom", "x.gba"])
-    assert (given.languages, given.eu_rom) == ("de", Path("x.gba"))
+    """Up to 0.1.2 the record named the languages beside English, and no ROM."""
+    here = state.pack_state(SOUL_OF_CHAOS, {"version": "0.1.2", "languages": noted})
+    assert (here.languages, here.language, here.rom) == (languages, plays, None)
+    assert operations.installed_release(here) is None  # so a ROM has to be chosen
 
 
 def _old_version(world: World) -> None:
@@ -638,18 +648,119 @@ def test_a_pack_comes_out_after_a_game_update(world: World) -> None:
 
 
 @pytest.mark.parametrize(
-    ("languages", "roms"),
-    [((), [USA]), (("de", "es"), [USA, EUROPE]), (("fr", "ja"), [USA, EUROPE, JAPAN])],
+    ("rom", "language", "refusal"),
+    [
+        ("us", "en", ""),
+        ("eu", "en", ""),
+        ("eu", "es", ""),
+        ("jp", "ja", ""),
+        ("jp", "en", "Japanese, not in English.*USA.* or .*Europe"),
+        ("us", "de", "English, not in German.*Europe"),
+        ("jp", "it", "Japanese, not in Italian.*Europe"),
+        ("eu", "ja", "not in Japanese.*Japan"),
+        (None, "ja", "not chosen.*Japanese.*Japan"),
+    ],
 )
-def test_which_roms_the_languages_need(languages: tuple[str, ...], roms: list) -> None:
-    assert building.needed_roms(SOUL_OF_CHAOS, languages) == roms
+def test_a_rom_is_taken_only_in_a_language_it_holds(
+    world: World, rom: str | None, language: str, refusal: str
+) -> None:
+    before = world.tree()
+    world.put_in(rom)
+    if refusal:
+        with pytest.raises(InstallError, match=refusal):
+            world.install(language=language)
+        assert world.tree() == before and world.builds == 0
+    else:
+        assert world.install(language=language).built
+        assert world.built_from == f"{rom}.gba"
 
 
-def test_a_wrong_rom_is_named(tmp_path: Path) -> None:
+def test_the_releases_are_those_the_extractor_reads() -> None:
+    from legacy.ff1.regions import REGIONS
+
+    ours = {(r.key, r.sha1, r.languages) for r in SOUL_OF_CHAOS.roms}
+    assert ours == {(r.key, r.sha1, r.languages) for r in REGIONS}
+
+
+@pytest.mark.parametrize(
+    ("code", "version", "said"),
+    [
+        (b"BFFE", 0, "looks like the USA release, but it was changed"),
+        (b"BFFJ", 0, "first print of the Japanese release"),
+        (b"BFFJ", 1, "looks like the Japanese release, but it was changed"),
+        (b"AAAA", 0, "This is not Final Fantasy"),
+    ],
+)
+def test_a_rom_that_cannot_be_used_is_named(
+    tmp_path: Path, code: bytes, version: int, said: str
+) -> None:
+    data = bytearray(0x100)
+    data[0xAC:0xB0], data[0xBC] = code, version
     rom = tmp_path / "x.gba"
-    rom.write_bytes(b"no rom")
-    assert USA.sha1 in (building.check_rom(rom, USA) or "")
-    assert "packed" in (building.check_rom(rom.rename(tmp_path / "x.zip"), USA) or "")
+    rom.write_bytes(data)
+    release, problem = building.look_at_rom(rom, SOUL_OF_CHAOS)
+    assert release is None and said in problem
+    packed = rom.rename(tmp_path / "x.zip")
+    assert "packed" in building.look_at_rom(packed, SOUL_OF_CHAOS)[1]
+
+
+class Value:
+    """Stands for one of the window's variables."""
+
+    def __init__(self, value: str = "") -> None:
+        self.value = value
+
+    def get(self) -> str:
+        return self.value
+
+    def set(self, value: str) -> None:
+        self.value = value
+
+
+def test_in_the_window_the_language_and_the_rom_always_fit(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from lost_chapters import window
+
+    answers, asked = [False, True, True], []
+    monkeypatch.setattr(window, "look_at_rom", building.look_at_rom)
+    boxes = SimpleNamespace(
+        askokcancel=lambda _t, text, **_: asked.append(text) or answers.pop(0),
+        showwarning=lambda _t, text, **_: asked.append(text),
+    )
+    monkeypatch.setattr(window, "messagebox", boxes)
+    w = object.__new__(window.Window)
+    w.language, w.rom, w.release, w.root = Value("en"), Value(), None, None
+    w.rom_note = SimpleNamespace(configure=lambda **_: None)
+    w.session = SimpleNamespace(set_rom=lambda path: setattr(world.res, "rom", path))
+    w.rom_packs, w.refresh = lambda: [SOUL_OF_CHAOS], lambda: None
+
+    w.take_rom(Path("jp.gba"))  # Cancel: nothing is taken
+    assert (w.language.get(), w.release, asked.pop()[:20]) == ("en", None, "This is the Japanese")  # fmt: skip
+    w.take_rom(Path("jp.gba"))  # OK: the only language it holds
+    assert (w.language.get(), w.release) == ("ja", JAPAN)
+    w.take_rom(Path("eu.gba"))  # OK: it holds five, so the player chooses again
+    assert (w.language.get(), w.release) == ("", EUROPE)
+    w.language.set("ja")
+    w.language_picked()  # the ROM does not hold it: put back, and said
+    assert (w.release, world.res.rom, w.rom.get()) == (None, None, "")
+    assert "not in Japanese" in asked.pop()
+
+
+def test_without_a_window_the_language_is_never_guessed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = SimpleNamespace(res=world.res, game=world.game())
+    look = building.look_at_rom
+    monkeypatch.setattr(main, "look_at_rom", look)
+    world.put_in("jp")
+    assert main.played_in(session, SOUL_OF_CHAOS, None) == "ja"
+    world.put_in("eu")
+    with pytest.raises(InstallError, match="choose first which language"):
+        main.played_in(session, SOUL_OF_CHAOS, None)
+    assert main.played_in(session, SOUL_OF_CHAOS, "it") == "it"
+    world.install(language="es")
+    assert main.played_in(session, SOUL_OF_CHAOS, None) == "es"
 
 
 @pytest.mark.parametrize("name", ["../x", "a//b", "C:/x", "a\\b", "aux.txt", "a. /b"])
@@ -666,11 +777,11 @@ def test_the_log_and_the_report_do_not_name_the_player(
     monkeypatch.setenv("COMPUTERNAME", "VIE-PC")
     world.write("BepInEx/LogOutput.log", rb"at C:\Users\Firiona\x on VIE-PC by Fi.")
     session = Session(world.res)
-    session.set_rom("ff12_gba_us", tmp_path / "Secret Folder" / "My Dawn.gba")
+    session.set_rom(tmp_path / "Secret Folder" / "My Dawn.gba")
     session.open(world.root)
 
     def fail() -> operations.Outcome:
-        rom = session.res.roms["ff12_gba_us"]
+        rom = session.res.rom
         raise InstallError(f"{rom} and {rom.name} of Firiona, me@mail.example")
 
     session.do("test", fail)

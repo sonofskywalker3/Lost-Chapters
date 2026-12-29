@@ -37,7 +37,6 @@ SUPPORTED: tuple[RomSpec, ...] = (
         16777216,
         "6472695d69661490f78245e2982e1e676c080be7",
     ),
-    # text only (legacy.ff1.text_langs): the other languages of Soul of Chaos's lines
     RomSpec(
         "ff12_gba_eu",
         "Final Fantasy I & II: Dawn of Souls (Europe) (En,Fr,De,Es,It)",

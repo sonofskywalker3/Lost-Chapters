@@ -94,13 +94,11 @@ class Session:
         log.removeHandler(self.handler)
         self.handler.close()
 
-    def set_rom(self, key: str, path: Path | None) -> None:
-        if path is None:
-            self.res.roms.pop(key, None)
-            return
-        self.privacy.hide(path, "<ROM>", name_too=True)
-        self.privacy.hide(path.parent, "<ROM folder>")
-        self.res.roms[key] = path
+    def set_rom(self, path: Path | None) -> None:
+        if path is not None:
+            self.privacy.hide(path, "<ROM>", name_too=True)
+            self.privacy.hide(path.parent, "<ROM folder>")
+        self.res.rom = path
 
     def open(self, folder: Path) -> str:
         """Makes the game in ``folder`` the one to work on; what was said about a change cut off."""

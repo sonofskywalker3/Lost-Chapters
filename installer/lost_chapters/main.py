@@ -1,7 +1,7 @@
 """Starts the window; or does one thing without it (``--do``), which the checks of the finished program use.
 
 LostChapters.exe
-LostChapters.exe --do install --game <folder> --rom <USA ROM> --mod-saves yes|no
+LostChapters.exe --do install --game <folder> --rom <ROM> --language en --mod-saves yes|no
                  [--accept-untested] --result <file>
 """
 
@@ -14,11 +14,11 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from . import offline, operations, packs, removing, state, words
-from .building import RUN_SCRIPT, run_script
+from . import offline, operations, removing, state, words
+from .building import RUN_SCRIPT, look_at_rom, run_script
 from .changes import stop_if
 from .gamefiles import InstallError
-from .packs import EUROPE, JAPAN, PACKS, USA
+from .packs import LANGUAGES, PACKS, Pack
 from .session import FAULT, OK, OPEN, REFUSED, STOPPED, Ending, Lock, Session, resources
 
 log = logging.getLogger("lost_chapters")
@@ -39,17 +39,12 @@ YES, NO = "yes", "no"
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="LostChapters")
 
-    def language_help(text: str) -> str:
-        return text if packs.OTHER_LANGUAGES_OFFERED else argparse.SUPPRESS
-
     ap.add_argument("--do", choices=ACTIONS, help="do this without a window")
     ap.add_argument("--game", type=Path, help="the game's folder")
     ap.add_argument("--pack", choices=PACKS, default=next(iter(PACKS)))
-    ap.add_argument("--rom", type=Path, help=USA.title)
-    ap.add_argument("--eu-rom", type=Path, help=language_help(EUROPE.title))
-    ap.add_argument("--jp-rom", type=Path, help=language_help(JAPAN.title))
-    codes = language_help("de,fr,it,es,ja or all")
-    ap.add_argument("--languages", default="", help=codes)
+    ap.add_argument("--rom", type=Path, help="your ROM: USA, Europe or Japan")
+    said = "the language you play in, which the ROM must hold"
+    ap.add_argument("--language", choices=LANGUAGES, help=said)
     ap.add_argument("--mod-saves", choices=(YES, NO), help="keep modded saves apart")
     ap.add_argument("--accept-untested", action="store_true", help="a Steam copy")
     ap.add_argument("--also-rescue", action="store_true", help="remove-everything")
@@ -59,14 +54,18 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-def chosen_languages(text: str, pack: str) -> tuple[str, ...]:
-    known = PACKS[pack].languages
-    if text.strip().lower() == "all":
-        return tuple(known)
-    codes = {c.strip().lower() for c in text.split(",") if c.strip()}
-    if unknown := codes - known.keys():
-        raise InstallError(f"Unknown language: {', '.join(sorted(unknown))}")
-    return tuple(c for c in known if c in codes)
+def played_in(session: Session, pack: Pack, given: str | None) -> str:
+    """The language asked for; or else the installed one, or the only one of the ROM. A choice is never guessed."""
+    if given:
+        return given
+    assert session.game is not None
+    release = look_at_rom(session.res.rom, pack)[0] if session.res.rom else None
+    here = state.installed(session.game).get(pack.key)
+    if here and (release is None or here.language in release.languages):
+        return here.language
+    if release and len(release.languages) == 1:
+        return release.languages[0]
+    raise InstallError(words.LANGUAGE_CHOOSE)
 
 
 def act(session: Session, args: argparse.Namespace) -> operations.Outcome:
@@ -96,10 +95,10 @@ def act(session: Session, args: argparse.Namespace) -> operations.Outcome:
         )
     if args.mod_saves is None and not state.has_mod_saves(game):
         raise InstallError(words.SAVES_CHOOSE)
-    languages = chosen_languages(args.languages, args.pack)
+    language = played_in(session, pack, args.language)
     apart = args.mod_saves == YES
     return operations.install(
-        session.res, game, pack, languages, apart, args.accept_untested, run
+        session.res, game, pack, language, apart, args.accept_untested, run
     )
 
 
@@ -107,7 +106,7 @@ def command(args: argparse.Namespace) -> int:
     lock = Lock()
     if lock.held:
         session = Session(resources())
-        fill_roms(session, args)
+        session.set_rom(args.rom.resolve() if args.rom else None)
         ending = session.do(args.do, lambda: act(session, args))
         session.close()
         lock.release()
@@ -118,13 +117,6 @@ def command(args: argparse.Namespace) -> int:
     elif sys.stdout:
         sys.stdout.write(f"{ending.status}: {ending.text}\n")
     return EXIT[ending.status]
-
-
-def fill_roms(session: Session, args: argparse.Namespace) -> None:
-    given = ((USA, args.rom), (EUROPE, args.eu_rom), (JAPAN, args.jp_rom))
-    for need, path in given:
-        if path:
-            session.set_rom(need.key, path.resolve())
 
 
 def main(argv: Sequence[str] | None = None) -> int:

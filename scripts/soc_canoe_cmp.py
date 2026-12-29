@@ -6,7 +6,7 @@ and applies the original's rule as its code reads it: 0x7B a cell whose tile's t
 tile id is 0x01, 0x12 or 0x13 (0x0805A13C-0x0805A15A); 0xA1 every cell (0x0805A104-0x0805A11C). Every
 difference is listed by cell; ``--plant`` flips one built cell first, to show the comparison can fail.
 
-    uv run python scripts/soc_canoe_cmp.py <build out> --rom <Dawn of Souls (USA).gba> [--plant 903:5,7]
+    uv run python scripts/soc_canoe_cmp.py <build out> --rom <the ROM it was built from> [--plant 903:5,7]
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from legacy.common.binary import Rom
 from legacy.ff1 import maps, tilesets
+from legacy.ff1.regions import open_rom
 
 LOG = logging.getLogger("soc_canoe_cmp")
 PR_MAP_OFFSET = 780  # PR map = 780 + GBA map (soc_dungeon.pr_map_id)
@@ -97,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         x, y = (int(v) for v in xy.split(","))
         plant(built[m], x, y)
         LOG.info("planted: %s cell %d,%d flipped", m, x, y)
-    rom = Rom(args.rom.read_bytes())
+    rom = open_rom(args.rom)
     found = []
     for map_id in FLOORS:
         width, tiles, terrain = rom_grid(rom, map_id)

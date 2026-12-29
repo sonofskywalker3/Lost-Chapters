@@ -104,8 +104,8 @@ class ModWriter:
         ] = {}  # path under the mod folder -> text or bytes
         # run on the finished folder before it replaces the last build; each returns problems
         self.checks: list[Callable[[Path], list[str]]] = []
-        # gives the lines in the languages a Dawn of Souls ROM has (soc_languages_setup);
-        # None: English in every language
+        # gives the lines in the languages the Dawn of Souls ROM has (soc_languages_setup);
+        # None: the lines as they are in every language
         self.languages: Any = None
         # the ids of a table's new rows that are not in the mod's own ranges (soc_ids.outside);
         # None: any free id will do
@@ -191,11 +191,14 @@ class ModWriter:
                 table,
             )
         for (group, folder), lines in self.text.items():
-            # each language a chosen Dawn of Souls ROM has gets its lines from that ROM; the
-            # others the USA ROM's English, so no menu shows a missing key
-            rendered = self.languages.render(lines) if self.languages else {}
+            # each language the player's ROM has gets that ROM's lines; the others those of its
+            # first language, so no menu shows a missing key
+            rendered, others = {}, lines
+            if self.languages:
+                rendered = self.languages.render(lines)
+                others = rendered[self.languages.source]
             for lang in TEXT_LANGUAGES:
-                these = rendered.get(lang, lines)
+                these = rendered.get(lang, others)
                 body = "".join(f"{k}{TAB}{v}{NEWLINE}" for k, v in these.items())
                 self.put(
                     group,

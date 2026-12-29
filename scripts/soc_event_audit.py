@@ -55,6 +55,7 @@ from soc_event_audit_data import (
     scripts_under,
 )
 from soc_event_layouts import lines as layout_lines
+from soc_event_layouts import unexplained
 from soc_modwriter import mod_files
 
 log = logging.getLogger("soc_event_audit")
@@ -410,6 +411,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--pr", type=Path, default=PR_EXPORT, help="FF1 PR's own export")
     ap.add_argument("-o", "--out", type=Path)
+    ap.add_argument(
+        "--strict",
+        action="store_true",
+        help="exit 1 when an operand layout is unexplained",
+    )
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     found, control = run(args.mod, args.pr)
@@ -423,6 +429,10 @@ def main(argv: list[str] | None = None) -> int:
         log.info("%d scripts with a risk -> %s", len(found), args.out)
     else:
         sys.stdout.write(text)
+    odd = unexplained(layouts)
+    if args.strict and odd:
+        log.error("%d operand layouts are unexplained", len(odd))
+        return 1
     return 0
 
 

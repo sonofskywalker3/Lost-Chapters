@@ -27,12 +27,11 @@ from legacy.common.binary import FormatError, Rom
 from legacy.common.gfx import TILE_SIZE, bgr555_to_rgba, decode_tile_4bpp, flip_tile
 from legacy.common.lz import lz77_decompress
 
+from .regions import where
+
 log = logging.getLogger("legacy.ff1.field_sprites")
 
-SETTINGS_TABLE = 0x21D2F4
 SETTINGS_SIZE = 12
-RESOURCE_TABLE = 0x21CEC4
-ARRANGEMENT_TABLE = 0x21CCE4
 PALETTE_FIRST = 0x7A  # resource index of palette 0
 SPRITE_COUNT = 0xC8
 RESOURCE_HEADER = 8
@@ -92,9 +91,11 @@ def _signed(value: int, bits: int) -> int:
 
 
 def read_sprite(rom: Rom, sprite_id: int) -> Sprite:
-    at = SETTINGS_TABLE + SETTINGS_SIZE * sprite_id
+    at = where(rom).sprite_settings_table + SETTINGS_SIZE * sprite_id
     arrangement, graphics, palette = (rom.u32(at + 4 * k) for k in range(3))
-    data = _resource(rom, rom.u32(ARRANGEMENT_TABLE + 4 * arrangement))
+    data = _resource(
+        rom, rom.u32(where(rom).sprite_arrangement_table + 4 * arrangement)
+    )
 
     def u16(o: int) -> int:
         return int.from_bytes(data[o : o + 2], "little")
@@ -137,8 +138,10 @@ def read_states(rom: Rom, sprite_id: int) -> list[list[int]]:
     """The frames states 0-3 show (the facings' animations, read by 0x08014750). Most people show
     two frames a facing (0-1 down, 2-3 up...); some sprites show one picture a state (the scrap
     robot 0x85: nine wreck poses, not facings) or the same frames for every state."""
-    arrangement = rom.u32(SETTINGS_TABLE + SETTINGS_SIZE * sprite_id)
-    data = _resource(rom, rom.u32(ARRANGEMENT_TABLE + 4 * arrangement))
+    arrangement = rom.u32(where(rom).sprite_settings_table + SETTINGS_SIZE * sprite_id)
+    data = _resource(
+        rom, rom.u32(where(rom).sprite_arrangement_table + 4 * arrangement)
+    )
 
     def u16(o: int) -> int:
         return int.from_bytes(data[o : o + 2], "little")
@@ -167,7 +170,10 @@ def box(sprite: Sprite) -> tuple[int, int, int, int]:
 
 def palette(rom: Rom, palette_id: int) -> list[tuple[int, int, int, int]]:
     """A sprite palette's colours (every 16th see-through)."""
-    pal = _resource(rom, rom.u32(RESOURCE_TABLE + 4 * (PALETTE_FIRST + palette_id)))
+    pal = _resource(
+        rom,
+        rom.u32(where(rom).sprite_resource_table + 4 * (PALETTE_FIRST + palette_id)),
+    )
     return [
         bgr555_to_rgba(
             int.from_bytes(
@@ -183,7 +189,9 @@ def palette(rom: Rom, palette_id: int) -> list[tuple[int, int, int, int]]:
 
 def render(rom: Rom, sprite: Sprite) -> list[Image.Image]:
     """Each frame as an RGBA image of the sprite's union box (colour 0 transparent)."""
-    tiles = _resource(rom, rom.u32(RESOURCE_TABLE + 4 * sprite.graphics))
+    tiles = _resource(
+        rom, rom.u32(where(rom).sprite_resource_table + 4 * sprite.graphics)
+    )
     colours = palette(rom, sprite.palette)
     left, top, right, bottom = box(sprite)
     out = []

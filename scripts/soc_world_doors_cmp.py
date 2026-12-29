@@ -16,7 +16,8 @@ repaint of is drawn with FF1 PR's picture; only art it lacks comes from the ROM)
 - **everything else**: every other cell of the tilemap, attribute and transportation layers identical
   to FF1 PR's base world.
 - **See Map's three copies of the world** (``soc_see_map``): the built world's tiles at the doors, on its
-  atlas; every other cell the copy's own.
+  atlas; every other cell the copy's own. A copy the build lacks, and an atlas that is no file of the
+  copies' group, are differences too.
 
 usage: soc_world_doors_cmp.py --export <Magicite export> --gba <ROM extract> --built <mod folder>
        [--game <game folder>] [--plant]
@@ -43,6 +44,7 @@ WORLD_GBA = "maps/00.json"
 WORLD_RES = "map_10010/Assets/GameAssets/Serial/Res/Map/Map_10010/Map_10010"
 SEE_MAP_RES = "map_00000/Assets/GameAssets/Serial/Res/Map/Map_00000"
 SEE_MAPS = ("Map_00000_1", "Map_00000_2", "Map_00000_3")
+TILEMAP_FILE = "tilemap.json"
 LAYER_FILES = ("tilemap", "attribute", "transportation")
 BOTTOM, GROUND, UPPER = "BottomLayer", "GroundLayer", "UpperLayer"
 PICTURE = (GROUND, UPPER)
@@ -210,6 +212,25 @@ def compare_copy(
     return out
 
 
+def see_map_problems(
+    export: Path, built: Path, world: dict[str, Any], doors: list[Cell]
+) -> list[str]:
+    """What is wrong on See Map's copies of the world in the ``built`` files, their atlas file included:
+    the mod's own, or else the game's."""
+    out = []
+    for name in SEE_MAPS:
+        tilemap = built / SEE_MAP_RES / name / TILEMAP_FILE
+        if not tilemap.is_file():
+            out.append(f"{name}: the build has no such copy of the world for See Map")
+            continue
+        base, got = _read(export / SEE_MAP_RES / name / TILEMAP_FILE), _read(tilemap)
+        out += compare_copy(name, base, got, world, doors)
+        atlas = got["tilesets"][0]["image"]
+        if not any((root / SEE_MAP_RES / atlas).is_file() for root in (built, export)):
+            out.append(f"{name}: its picture file {SEE_MAP_RES}/{atlas} is missing")
+    return out
+
+
 def transparent_gids(atlas: Image.Image) -> set[int]:
     """Gids (first gid 1) of the fully see-through tiles of a PR atlas as UnityPy reads it."""
     img = atlas.convert("RGBA").transpose(Image.Transpose.FLIP_TOP_BOTTOM)
@@ -241,7 +262,7 @@ def main() -> int:
         n: flat_layers(_read(a.export / WORLD_RES / f"{n}.json")["layers"])
         for n in LAYER_FILES
     }
-    built_tm = _read(a.built / WORLD_RES / "tilemap.json")
+    built_tm = _read(a.built / WORLD_RES / TILEMAP_FILE)
     built = {
         n: flat_layers(_read(a.built / WORLD_RES / f"{n}.json")["layers"])
         for n in LAYER_FILES
@@ -260,11 +281,7 @@ def main() -> int:
         atlas = soc_recolour.bundle_atlas(a.game, "map_10010", "Map_10010")
         see = transparent_gids(atlas) if atlas is not None else None
     problems, notes = compare(gba_world, sheet, doors, base, built, width, see)
-    for name in SEE_MAPS:
-        copies = [
-            _read(f / SEE_MAP_RES / name / "tilemap.json") for f in (a.export, a.built)
-        ]
-        problems += compare_copy(name, *copies, built_tm, doors)
+    problems += see_map_problems(a.export, a.built, built_tm, doors)
     for n in notes:
         log.info("%s", n)
     for p in problems:

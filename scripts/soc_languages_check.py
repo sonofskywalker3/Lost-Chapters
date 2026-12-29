@@ -1,18 +1,20 @@
-"""Compare a built Soul of Chaos mod's text in each language with the ROM that language comes from.
+"""Compare a built Soul of Chaos mod's text in each language of its ROM with that ROM.
 
-Every key of the English file is traced to its source (``soc_languages.trace``); each language's
-built line is then compared with that source's line in the language's own ROM by index, through
+Every key of the file in the ROM's first language is traced to its source (``soc_languages.trace``); each
+language's built line is then compared with that source's line in the language by index, through
 ``canon`` (icons, placeholders' spelling and line breaks aside). A line is:
 
 - **equal**: the ROM's line (or the template filled with the ROM's name, or FF1 PR's own line);
 - **wording**: one of the mod's own wordings (``soc_languages_words``), listed to be read;
 - **missing**: not in the language's file;
-- **different**: anything else, including a line left in English and printf fields ("%s", "%d") in
-  another order than the English line's (the plugin fills them in order).
+- **different**: anything else, including a line left untranslated and printf fields ("%s", "%d") in
+  another order than the first language's (the plugin fills them in order).
+
+FF1 PR's languages the ROM does not hold must read as its first language does.
 
     uv run python scripts/soc_languages_check.py --mod <mod dir> --gba <gba dir> --export <export>
 
-Run by the build on every build (``soc_build.py --languages``); a missing or different line fails it.
+Run by the build on every build; a missing or different line fails it.
 """
 
 from __future__ import annotations
@@ -26,7 +28,8 @@ from pathlib import Path
 
 import soc_languages as sl
 import soc_languages_words as words
-from soc_modwriter import mod_files
+from soc_inputs import rom_languages
+from soc_modwriter import TEXT_LANGUAGES, mod_files
 
 log = logging.getLogger("soc_languages_check")
 
@@ -67,7 +70,6 @@ def _source_text(ref: sl.Ref, rom: dict[sl.Ref, str], lang: str) -> str:
 
 def expected(
     key: str,
-    english: str,
     traced: sl.Traced,
     rom: dict[sl.Ref, str],
     pr: dict[str, str],
@@ -90,14 +92,15 @@ def expected(
         if (gap := words.ROM_GAPS.get((lang, r.table, r.index))) is not None:
             return gap, words.GAP_REASON
     if key in traced.mod_own:
+        english = traced.mod_own[key]
         return words.wording(english, lang), words.reason(english)
     if key in traced.same:
-        return english, None
+        return traced.same[key], None
     return None
 
 
 def compare_language(
-    english: dict[str, str],
+    first: dict[str, str],
     built: dict[str, str],
     traced: sl.Traced,
     rom: dict[sl.Ref, str],
@@ -105,22 +108,26 @@ def compare_language(
     lang: str,
 ) -> Report:
     report = Report()
-    for key, en in english.items():
+    for key, line in first.items():
         if key not in built:
             report.missing.append(key)
             continue
-        want = expected(key, en, traced, rom, pr, lang)
+        want = expected(key, traced, rom, pr, lang)
         got = built[key]
         if want is None:
             report.different.append((key, got, "<no source in this language>"))
         elif sl.canon(got) != sl.canon(want[0]):
             report.different.append((key, got, want[0]))
-        elif PRINTF.findall(got) != PRINTF.findall(en):
+        elif PRINTF.findall(got) != PRINTF.findall(line):
             report.different.append(
-                (key, got, "printf fields out of the English order")
+                (key, got, "printf fields out of the first language's order")
             )
-        elif sorted(sl.PLACEHOLDER.findall(got)) != sorted(sl.PLACEHOLDER.findall(en)):
-            report.different.append((key, got, "other fields than the English line's"))
+        elif sorted(sl.PLACEHOLDER.findall(got)) != sorted(
+            sl.PLACEHOLDER.findall(line)
+        ):
+            report.different.append(
+                (key, got, "other fields than the first language's line")
+            )
         elif want[1]:
             report.wording.append((key, want[1]))
         else:
@@ -133,25 +140,30 @@ def text_folders(mod: Path) -> list[Path]:
     return sorted({p.parent for p in mod.rglob("system_en.txt")})
 
 
-def compare(
-    mod: Path, gba_dir: Path, export: Path, langs: tuple[str, ...]
-) -> dict[str, Report]:
+def compare(mod: Path, gba_dir: Path, export: Path) -> dict[str, Report]:
     """Each language's report over every text folder of the mod (one per text group)."""
-    us = sl.strings(sl.load(gba_dir, "en") or {})
-    pr_en = sl.pr_lines(export, "en")
+    langs = rom_languages(gba_dir)
+    source = langs[0]
+    roms = {lang: sl.strings(sl.load(gba_dir, lang)) for lang in langs}
+    pr = {lang: sl.pr_lines(export, lang) for lang in langs}
     reports = {lang: Report() for lang in langs}
-    for folder in text_folders(mod):
-        english = read_text(folder / "system_en.txt")
-        traced = sl.trace(
-            english, us, pr_en, {k: sl.event_hints(gba_dir, k) for k in english}
-        )
+    folders = text_folders(mod)
+    if not folders:  # nothing compared is no pass
+        reports[source].missing.append(f"every system_{source}.txt")
+    for folder in folders:
+        first = read_text(folder / f"system_{source}.txt")
+        hints = {k: sl.event_hints(gba_dir, k) for k in first}
+        traced = sl.trace(first, roms[source], pr[source], hints, source, source)
+        untold = [
+            (f"system_{lang}.txt", "", f"not the {source} text")
+            for lang in TEXT_LANGUAGES
+            if lang not in langs and read_text(folder / f"system_{lang}.txt") != first
+        ]
+        reports[source].different += untold
         for lang in langs:
             path = folder / f"system_{lang}.txt"
             built = read_text(path) if path.exists() else {}
-            rom = sl.strings(sl.load(gba_dir, lang) or {})
-            one = compare_language(
-                english, built, traced, rom, sl.pr_lines(export, lang), lang
-            )
+            one = compare_language(first, built, traced, roms[lang], pr[lang], lang)
             total = reports[lang]
             total.equal += one.equal
             total.wording += one.wording
@@ -192,10 +204,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--export", type=Path, required=True, help="the player's export of FF1 PR"
     )
-    p.add_argument("--languages", default="de,fr,it,es,ja")
     a = p.parse_args(argv)
-    langs = tuple(c for c in a.languages.split(",") if c)
-    reports = compare(a.mod, a.gba, a.export, langs)
+    reports = compare(a.mod, a.gba, a.export)
     print(summary(reports))
     for lang, r in reports.items():
         for key, got, want in r.different:

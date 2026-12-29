@@ -20,15 +20,22 @@ def write_json(path: Path, value: Any) -> None:
 
 
 def write_manifest(
-    out_dir: Path, spec: RomSpec, game: str, counts: dict[str, int]
+    out_dir: Path,
+    spec: RomSpec,
+    game: str,
+    counts: dict[str, int],
+    languages: tuple[str, ...] = (),
 ) -> None:
-    """Record the source dump and how many records of each kind were written."""
+    """Record the source dump, the languages of its text (the first is the one names and lines are
+    written in) where the extractor knows several releases, and how many records of each kind were
+    written."""
     write_json(
         out_dir / MANIFEST_NAME,
         {
             "format": FORMAT_VERSION,
             "game": game,
             "source": {"key": spec.key, "sha1": spec.sha1},
+            **({"languages": list(languages)} if languages else {}),
             "counts": counts,
         },
     )

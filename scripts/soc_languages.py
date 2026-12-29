@@ -1,13 +1,12 @@
-"""Soul of Chaos's text in FF1 PR's other languages, from the Dawn of Souls ROM that has each one.
+"""Soul of Chaos's text in each language of the player's Dawn of Souls ROM.
 
-The build makes its English lines from the USA ROM. Each line is traced back to its ROM table and
-index (``trace``), and the same index is read from the European ROM (German, French, Italian,
-Spanish) or the Japanese ROM (``render``). A line the build composed (one with %0, filled with an
-item's name) is composed again from the other ROM's template and name. Lines the mod wrote itself
-take FF1 PR's own line where it has one, else a wording in ``soc_languages_words``. FF1 PR's
-languages no ROM has stay English.
+The build makes its lines in the ROM's first language (its source: English, or the Japanese ROM's
+Japanese). Each line is traced back to its ROM table and index (``trace``), and the same index is read
+in each of the ROM's languages (``render``). A line the build composed (one with %0, filled with an
+item's name) is composed again from that language's template and name. Lines the mod wrote itself, in
+English, take FF1 PR's own line where it has one, else a wording in ``soc_languages_words``.
 
-The other ROMs' text comes from ``legacy.ff1 extract <ROM> <gba dir>``: ``<gba dir>/text/lang/``.
+The text is the extract's: ``legacy.ff1 extract <ROM> <gba dir>`` writes ``<gba dir>/text/lang/``.
 """
 
 from __future__ import annotations
@@ -67,10 +66,8 @@ class Ref:
     field: str = ""
 
 
-def load(gba_dir: Path, lang: str) -> dict[str, list] | None:
-    path = gba_dir / LANG_DIR / f"{lang}.json"
-    if not path.exists():
-        return None
+def load(gba_dir: Path, lang: str) -> dict[str, list]:
+    path = soc_inputs.need(gba_dir / LANG_DIR / f"{lang}.json")
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -199,7 +196,7 @@ class Traced:
     refs: dict[str, list[Ref]] = field(default_factory=dict)
     composed: dict[str, tuple[Ref, Ref]] = field(default_factory=dict)
     pr_keys: dict[str, str] = field(default_factory=dict)
-    mod_own: dict[str, str] = field(default_factory=dict)
+    mod_own: dict[str, str] = field(default_factory=dict)  # its English
     same: dict[str, str] = field(default_factory=dict)
     missing: dict[str, str] = field(default_factory=dict)
 
@@ -219,10 +216,10 @@ def _narrow(key: str, refs: list[Ref], hints: set[int] | None) -> list[Ref]:
     return refs
 
 
-def _templates(us: dict[Ref, str]) -> list[tuple[re.Pattern[str], Ref]]:
+def _templates(source: dict[Ref, str]) -> list[tuple[re.Pattern[str], Ref]]:
     """Dialogue the build fills with an item's name (%0), as patterns over canon text."""
     out = []
-    for ref, s in us.items():
+    for ref, s in source.items():
         if ref.table == DIALOGUE and ITEM_FIELD in s:
             parts = canon(s.replace(ITEM_FIELD, SLOT)).split(SLOT)
             pattern = "(.+)".join(re.escape(p) for p in parts)
@@ -232,21 +229,25 @@ def _templates(us: dict[Ref, str]) -> list[tuple[re.Pattern[str], Ref]]:
 
 def trace(
     lines: dict[str, str],
-    us: dict[Ref, str],
-    pr_en: dict[str, str],
+    source: dict[Ref, str],
+    pr: dict[str, str],
     hints: dict[str, set[int]],
+    lang: str = "en",
+    own: str = "en",
 ) -> Traced:
-    """Find where each English line came from."""
+    """Find where each line came from. ``source``: the ROM's strings in ``lang``. ``own``: the
+    language the lines that are not the ROM's are in, FF1 PR's (``pr``) and the mod's: English while
+    the build makes them, ``lang`` in a built file."""
     by_canon: dict[str, list[Ref]] = {}
-    for ref, s in us.items():
+    for ref, s in source.items():
         by_canon.setdefault(canon(s), []).append(ref)
     names = {
-        canon(piece(r, s, "en")): r
-        for r, s in us.items()
+        canon(piece(r, s, lang)): r
+        for r, s in source.items()
         if (r.table == "items" and r.field == "name") or r.table == GIL_TABLE
     }
-    templates = _templates(us)
-    pr_by_text = {v: k for k, v in pr_en.items()}
+    templates = _templates(source)
+    pr_by_text = {v: k for k, v in pr.items()}
     out = Traced()
     for key, value in lines.items():
         c = canon(value)
@@ -264,8 +265,8 @@ def trace(
             out.composed[key] = found[0]
         elif value in pr_by_text:
             out.pr_keys[key] = pr_by_text[value]
-        elif words.wording(value, "en") is not None:
-            out.mod_own[key] = value
+        elif (english := words.english(value, own)) is not None:
+            out.mod_own[key] = english
         else:
             out.missing[key] = value
     return out
@@ -281,9 +282,9 @@ def _gap(refs: list[Ref], lang: str) -> str | None:
 @dataclass
 class Rendered:
     lines: dict[str, str]
-    english: list[
+    untold: list[
         str
-    ]  # keys left English: no source found, or the other ROM lacks the line
+    ]  # keys left as they are: no source found, or the language lacks the line
     ambiguous: list[
         str
     ]  # keys whose candidate sources read differently in this language
@@ -292,7 +293,7 @@ class Rendered:
 def render(
     lines: dict[str, str],
     traced: Traced,
-    us: dict[Ref, str],
+    source: dict[Ref, str],
     other: dict[Ref, str],
     pr_other: dict[str, str],
     lang: str,
@@ -302,23 +303,23 @@ def render(
     for key, value in lines.items():
         refs = [r for r in traced.refs.get(key, []) if r in other]
         if refs:
-            texts = {fill(value, us[r], other[r], lang) for r in refs}
+            texts = {fill(value, source[r], other[r], lang) for r in refs}
             if len(texts) > 1:
                 out.ambiguous.append(key)
-            out.lines[key] = fill(value, us[refs[0]], other[refs[0]], lang)
+            out.lines[key] = fill(value, source[refs[0]], other[refs[0]], lang)
         elif key in traced.composed and all(r in other for r in traced.composed[key]):
             template, name = traced.composed[key]
             filled = other[template].replace(ITEM_FIELD, piece(name, other[name], lang))
-            out.lines[key] = fill(value, us[template], filled, lang)
+            out.lines[key] = fill(value, source[template], filled, lang)
         elif key in traced.pr_keys and traced.pr_keys[key] in pr_other:
             out.lines[key] = pr_other[traced.pr_keys[key]]
         elif (gap := _gap(traced.refs.get(key, []), lang)) is not None:
             out.lines[key] = gap
         elif key in traced.mod_own:
-            out.lines[key] = words.wording(value, lang)
+            out.lines[key] = words.wording(traced.mod_own[key], lang)
         elif key in traced.same:
             out.lines[key] = value
         else:
             out.lines[key] = value
-            out.english.append(key)
+            out.untold.append(key)
     return out

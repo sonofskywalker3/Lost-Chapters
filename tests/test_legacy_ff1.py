@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import json
 import struct
 import sys
 from pathlib import Path
 
 import pytest
+from PIL import Image as Picture
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
+import soc_region_compare
 from legacy.common.binary import GBA_ROM_BASE, Rom
 from legacy.common.errors import FormatError
 from legacy.common.lz import LZ77_TYPE
@@ -17,18 +20,17 @@ from legacy.ff1 import (
     dungeons,
     events,
     layout,
+    region_finder,
     sprites,
     tables,
     text,
     tileanim,
     tilesets,
 )
-from test_legacy_ff1_text_langs import roms_dir
+from legacy.ff1.regions import REGIONS, USA, Region
+from test_legacy_ff1_text_langs import real_rom as read_rom
 
-# from a git worktree too: the main checkout's experiments/roms (a worktree has none)
-ROM_PATH = roms_dir() / "Final Fantasy I & II - Dawn of Souls (USA).gba"
-needs_rom = pytest.mark.skipif(not ROM_PATH.exists(), reason="ROM not present")
-IMAGE_SIZE = 0x230000  # large enough to hold every table address in ``layout``
+IMAGE_SIZE = 0x230000  # large enough to hold the USA release's tables
 SCRATCH = 0x1000  # free space in the synthetic image for pointed-to data
 
 
@@ -196,9 +198,9 @@ def test_a_weapons_pictures_are_cut_to_what_they_show_with_the_objects_mirrored(
         image.store(struct.pack(f"<{len(head + objects)}H", *head, *objects)),
     ]
     for n, target in enumerate(blocks):
-        at = layout.WEAPON_GRAPHICS_TABLE + layout.WEAPON_GRAPHICS_RECORD_SIZE * 41
+        at = USA.at.weapon_graphics_table + layout.WEAPON_GRAPHICS_RECORD_SIZE * 41
         image.pointer(at + 4 * n, target)
-    image.put(layout.WEAPON_HIT_TABLE + 41, b"\x2a")
+    image.put(USA.at.weapon_hit_table + 41, b"\x2a")
     look = weapon_sprites.read_look(image.rom(), 41)
     assert (look.art, look.hit) == (blocks[0], 0x2A)
     first, second, *rest = weapon_sprites.read_pictures(image.rom(), look)
@@ -217,7 +219,7 @@ def test_sprite_block_of_wrong_type_is_rejected() -> None:
 def test_formation_skips_empty_groups() -> None:
     image = Image()
     record = bytes([6, 1, 12, 0, 0x8A, 1, 1, 0, 3, 0, 0, 0]) + bytes(8)
-    image.put(layout.FORMATION_TABLE + layout.FORMATION_RECORD_SIZE * 2, record)
+    image.put(USA.at.formation_table + layout.FORMATION_RECORD_SIZE * 2, record)
     formation = battles.read_formation(image.rom(), 2)
     assert formation["layout"] == "guest_boss" and formation["can_run"] is False
     assert formation["surprise_chance"] == 12
@@ -228,15 +230,16 @@ def test_formation_skips_empty_groups() -> None:
 
 def test_encounter_tables_are_read_from_the_routine() -> None:
     image = Image()
-    table = layout.ENCOUNTER_TABLE_REGION[0] + 0x40
+    table = USA.at.encounter_tables + 0x40
     image.put(table, struct.pack("<32H", *range(100, 132)))
-    code = layout.ENCOUNTER_ROUTINE_START + 0x100
+    start = USA.at.encounter_routine
+    code = start + 0x100
     image.put(code, struct.pack("<H", 0x4A00))  # ldr r2, [pc, #0]
     image.pointer(code + 4, table)
     for group in range(layout.GROUP_COUNT):
-        target = code if group == 2 else layout.ENCOUNTER_ROUTINE_END
-        image.pointer(layout.ENCOUNTER_ROUTINE_GROUP_JUMPS + 4 * group, target)
-    image.put(layout.SLOT_ODDS_TABLE, bytes([0] * 60 + [7] * 4))
+        target = code if group == 2 else start + layout.ENCOUNTER_ROUTINE_SIZE
+        image.pointer(start + layout.ENCOUNTER_GROUP_JUMPS + 4 * group, target)
+    image.put(USA.at.slot_odds_table, bytes([0] * 60 + [7] * 4))
     rom = image.rom()
     found = battles.group_tables(rom)
     assert found[2] == table and found[0] is None
@@ -257,7 +260,7 @@ def test_shuffle_is_a_permutation_and_can_stop_early() -> None:
 def _dungeon_image() -> Image:
     image = Image()
     first_normal, boss_map = 0x90, 0x8F
-    base = layout.DUNGEON_TABLE
+    base = USA.at.dungeon_table
     image.put(base, bytes([1, boss_map, 3, first_normal]))
     image.pointer(base + 4, image.store(bytes([2])))
     lists = [
@@ -269,10 +272,10 @@ def _dungeon_image() -> Image:
         image.pointer(pointers + 4 * floor, target)
     image.pointer(base + 8, pointers)
     for map_id in range(first_normal, first_normal + 3):
-        record = layout.FLOOR_MAP_TABLE + layout.FLOOR_MAP_RECORD_SIZE * map_id
+        record = USA.at.floor_map_table + layout.FLOOR_MAP_RECORD_SIZE * map_id
         image.put(record, struct.pack("<BBH", 1, 2, 2))
-    image.pointer(layout.CHEST_COUNT_TABLE + 4, image.store(bytes([1, 0, 2, 2])))
-    image.put(layout.ALTERNATE_TABLE, bytes([layout.ALTERNATE_MAP, 0xD2, 0xD3]))
+    image.pointer(USA.at.chest_count_table + 4, image.store(bytes([1, 0, 2, 2])))
+    image.put(USA.at.alternate_table, bytes([layout.ALTERNATE_MAP, 0xD2, 0xD3]))
     return image
 
 
@@ -290,8 +293,8 @@ def test_dungeon_record_and_chest_contents() -> None:
 
 def test_the_fixed_chest_table_decodes_each_word() -> None:
     image = _dungeon_image()
-    image.put(layout.CHEST_TABLE + 4 * 0xFC, struct.pack("<I", 0x80000801))
-    image.put(layout.CHEST_TABLE + 4 * 0xFD, struct.pack("<I", 700))
+    image.put(USA.at.chest_table + 4 * 0xFC, struct.pack("<I", 0x80000801))
+    image.put(USA.at.chest_table + 4 * 0xFD, struct.pack("<I", 700))
     table = dungeons.read_chest_table(image.rom())
     assert len(table) == layout.CHEST_TABLE_COUNT
     assert (table[0xFC]["type"], table[0xFC]["id"]) == ("item", 8)
@@ -355,8 +358,8 @@ def test_a_shop_lists_its_goods_by_kind_marker(monkeypatch: pytest.MonkeyPatch) 
 
     image = Image()
     goods = image.store(bytes([0xFD, 48, 0xFC, 26, 0xFE, 2]))  # a weapon, armour, item
-    image.put(shops.SHOP_TABLE + 8 * 40, bytes([0x33]))  # graphic 3, three goods
-    image.pointer(shops.SHOP_TABLE + 8 * 40 + 4, goods)
+    image.put(USA.at.shop_table + 8 * 40, bytes([0x33]))  # graphic 3, three goods
+    image.pointer(USA.at.shop_table + 8 * 40 + 4, goods)
     monkeypatch.setattr(
         shops.tables, "content_name", lambda _rom, kind, i: f"{kind} {i}"
     )
@@ -373,9 +376,9 @@ def test_a_terrain_gives_its_rate_class_and_the_class_its_rates() -> None:
     from legacy.ff1 import battles
 
     image = Image()
-    image.put(battles.TERRAIN_CLASS_TABLE + 4 * 3, bytes([9]))  # terrain 3 -> class 9
+    image.put(USA.at.terrain_class_table + 4 * 3, bytes([9]))  # terrain 3 -> class 9
     rates = image.store(struct.pack("<16H", *range(4, 20)))
-    image.pointer(battles.TERRAIN_RATE_POINTERS + 4 * 9, rates)
+    image.pointer(USA.at.terrain_rate_pointers + 4 * 9, rates)
     rom = image.rom()
     assert battles.terrain_classes(rom)[3] == 9
     assert set(battles.terrain_classes(rom)) == set(range(2, 16))
@@ -386,8 +389,12 @@ def test_msgset_tables_give_each_npc_numbers_line(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     image = Image()
-    image.put(0x213378, struct.pack("<3H", 0x404, 0x405, 0x406))  # the souls' table
-    image.put(0x2137FC + 2 * 4, struct.pack("<H", 0x3AB))  # Toy Town: child 1, mode 1
+    image.put(
+        USA.at.msgset_97, struct.pack("<3H", 0x404, 0x405, 0x406)
+    )  # the souls' table
+    image.put(
+        USA.at.toytown_tables[0] + 2 * 4, struct.pack("<H", 0x3AB)
+    )  # Toy Town: child 1, mode 1
     monkeypatch.setattr(events, "dialogue", lambda _rom, text: f"t{text:x}")
     lines = events.msgset_lines(image.rom())
     assert lines["unknown_97"][:3] == ["t404", "t405", "t406"]
@@ -411,7 +418,7 @@ def test_event_command_with_bad_length_is_rejected() -> None:
 
 def test_event_number_lookup_covers_each_table() -> None:
     image = Image()
-    image.pointer(layout.EXTRA_EVENT_TABLE + 4 * 2, 0x500)
+    image.pointer(USA.at.extra_event_table + 4 * 2, 0x500)
     image.pointer(0x7788, 0x600)
     rom = image.rom()
     assert events.event_offset(rom, layout.FIRST_EXTRA_EVENT + 2) == 0x500
@@ -427,12 +434,13 @@ def test_cli_refuses_an_unknown_file(tmp_path: Path) -> None:
     assert not (tmp_path / "out").exists()
 
 
-@pytest.fixture(scope="module")
-def real_rom() -> Rom:
-    return Rom(ROM_PATH.read_bytes())
+@pytest.fixture(scope="module", params=REGIONS, ids=lambda r: r.key)
+def real_rom(request: pytest.FixtureRequest) -> Rom:
+    """Each release whose ROM is here."""
+    region: Region = request.param
+    return read_rom(region)
 
 
-@needs_rom
 @pytest.mark.rom
 def test_rom_dungeons_and_encounters_have_the_expected_shape(real_rom: Rom) -> None:
     found = [dungeons.read_dungeon(real_rom, index) for index in range(4)]
@@ -466,7 +474,6 @@ def test_rom_dungeons_and_encounters_have_the_expected_shape(real_rom: Rom) -> N
         assert len(set(normal)) == len(normal)
 
 
-@needs_rom
 @pytest.mark.rom
 @pytest.mark.slow
 def test_rom_every_monster_sprite_and_extra_event_decodes(real_rom: Rom) -> None:
@@ -492,10 +499,10 @@ def test_the_dragon_trial_tables_are_rows_of_three_words(
     img = Image()
     kinds = [[r % 9, (r + 1) % 9, (r + 2) % 9] for r in range(layout.TRIAL_ROWS)]
     img.put(
-        layout.TRIAL_KIND_ROWS, struct.pack("<30I", *(k for row in kinds for k in row))
+        USA.at.trial_kind_rows, struct.pack("<30I", *(k for row in kinds for k in row))
     )
-    img.put(layout.TRIAL_COUNT_ROWS, struct.pack("<30I", *([1, 2, 3] * 10)))
-    img.put(layout.TRIAL_DRAGON_FORMATIONS, struct.pack("<9I", *range(0x160, 0x169)))
+    img.put(USA.at.trial_count_rows, struct.pack("<30I", *([1, 2, 3] * 10)))
+    img.put(USA.at.trial_dragon_formations, struct.pack("<9I", *range(0x160, 0x169)))
     monkeypatch.setattr(events, "dialogue", lambda rom, t: f"text {t:x}")
     trial = dungeons.read_dragon_trial(img.rom())
     assert trial["kind_rows"] == kinds
@@ -521,7 +528,6 @@ def test_flag_modes_4_to_7_are_the_events_own_and_0x29_is_a_next_line() -> None:
     }
 
 
-@needs_rom
 @pytest.mark.rom
 def test_rom_shut_doors_are_one_picture_per_style(real_rom: Rom) -> None:
     """C143: 0xC1's tileset has three door styles, drawn whole; the colours at the middle of the two
@@ -555,7 +561,6 @@ def test_rom_shut_doors_are_one_picture_per_style(real_rom: Rom) -> None:
     assert {(173, 115, 33), (239, 189, 33), (58, 74, 41)} <= shown
 
 
-@needs_rom
 @pytest.mark.rom
 def test_rom_tile_animations_are_read_with_their_timing(real_rom: Rom) -> None:
     """Each group's first frame is the tileset's own art at its destination; the world map's door
@@ -575,3 +580,54 @@ def test_rom_tile_animations_are_read_with_their_timing(real_rom: Rom) -> None:
         True,
         None,
     )
+
+
+def test_a_moved_table_is_found_by_the_code_that_loads_it_and_by_what_it_holds() -> (
+    None
+):
+    code, table = bytes(range(1, 65)), bytes(range(100, 164))
+
+    def image(code_at: int, table_at: int, held: bytes = table) -> bytes:
+        data = bytearray(0x1000)
+        data[code_at : code_at + len(code)] = code
+        address = struct.pack("<I", GBA_ROM_BASE + table_at)
+        data[code_at + len(code) : code_at + len(code) + 4] = address
+        data[table_at : table_at + len(held)] = held
+        return bytes(data)
+
+    known = image(0x100, 0x800)
+    find = region_finder.find
+    assert find(known, image(0x200, 0x900), "map_table", 0x800) == (0x900, "code and content")  # fmt: skip
+    changed = image(0x200, 0x900, held=bytes(64))
+    assert find(known, changed, "map_table", 0x800) == (0x900, "code")
+    assert find(known, bytes(0x1000), "map_table", 0x800)[0] is None
+
+
+def _extract(folder: Path, base: int, exit_row: int, colour: int) -> Path:
+    """An extract of one script, one map and its picture; ``base`` is where its ROM keeps the script."""
+    commands = [
+        {"at": base, "op": "if", "to_if_no": base + 8},
+        {"at": base + 8, "op": "end"},
+    ]
+    files = {
+        "events/0001.json": {"offset": base, "commands": commands},
+        "maps/af.json": {"exits": [{"row": exit_row}], "name": f"text {base}"},
+    }
+    for name, content in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(json.dumps(content), "utf-8")
+    Picture.new("RGBA", (32, 16), (colour, 0, 0, 255)).save(folder / "maps" / "af.png")
+    return folder
+
+
+def test_two_releases_differ_in_what_they_hold_not_in_where(tmp_path: Path) -> None:
+    ours = _extract(tmp_path / "a", 0x1000, 17, 1)
+    moved = _extract(tmp_path / "b", 0x5000, 17, 1)
+    assert soc_region_compare.compare(ours, moved) == {}
+    other = _extract(tmp_path / "c", 0x5000, 19, 2)
+    found = soc_region_compare.compare(ours, other)
+    assert found["maps/af.json"] == "/exits[0]/row: 17 against 19"
+    assert found["maps/af.png"].startswith("2 cells")
+    new, gone = soc_region_compare.against_list(found, "ff12_gba_jp")
+    assert new == ["maps/af.png"]
+    assert "dungeons.json" in gone and "maps/af.json" not in gone

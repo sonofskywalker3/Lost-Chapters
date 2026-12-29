@@ -266,9 +266,6 @@ def main(argv: list[str] | None = None) -> int:
         help="optional: FF4 PR's folder (the bosses become its blue flame; "
         "0xC1 is drawn partly in its Kaipo)",
     )
-    import soc_languages_setup as languages
-
-    languages.add_arguments(p)
     p.add_argument("what", choices=["clone", "soc"])
     a = p.parse_args(argv)
     if a.what == "soc" and (a.gba is None or a.game is None):
@@ -277,7 +274,6 @@ def main(argv: list[str] | None = None) -> int:
     mod = ModWriter(a.out, inside=FILES_FOLDER)
     if a.what == "soc":
         mod.outside = soc_ids.outside
-    languages.apply(p, a, mod)
     try:
         if a.what == "clone":
             add_map(a.export, mod, CLONE_TEST)
@@ -304,6 +300,7 @@ def main(argv: list[str] | None = None) -> int:
 def build_soc(inputs: soc_inputs.Inputs, mod: ModWriter) -> None:
     """The whole mod, once every file it reads is found to be there."""
     import soc_dungeon
+    import soc_languages_setup
     import soc_tilesets
 
     assert inputs.gba is not None and inputs.game is not None
@@ -311,6 +308,7 @@ def build_soc(inputs: soc_inputs.Inputs, mod: ModWriter) -> None:
         gba_map for src in soc_tilesets.SOURCES.values() for gba_map, *_ in src.pairs
     ]
     soc_inputs.check(inputs, learned_from)
+    soc_languages_setup.apply(mod, inputs.gba, inputs.export)
     soc_dungeon.build(inputs.export, inputs.gba, mod, game=inputs.game, ff4=inputs.ff4)
 
 

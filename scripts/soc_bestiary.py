@@ -1,7 +1,7 @@
 """The 67 Soul of Chaos monsters in FF1 Pixel Remaster's bestiary, after the PR's own entries.
 
 Dawn of Souls lists them as bestiary entries 129-195 in monster id order; the PR's bestiary has
-its own 129 entries, so the new ones follow in the same order. An entry (``picture_book``) names
+129 rows under the numbers 1-128 (two share No. 46), so the new ones follow as 129-195 too. An entry (``picture_book``) names
 the monster, the battle background its picture is shown on and a habitat group: points on the
 world map, each in an area. The base entries put a dungeon's monsters at its world door (the
 Earth Cave's: area 7, the door's cell centre, FF1 PR 1.2.1.0), so a Soul of Chaos monster's points
@@ -98,7 +98,7 @@ def rows(
         "habitat_point_group": [],
         "habitat_point": [],
     }
-    # the number an entry is listed under (seen in the game; 130-196 since 0.1.0)
+    # the number an entry is listed under (129-195; 0.1.0 to 0.1.2 left 129 out)
     number = first[LISTED]
     book, group, hgroup, hpoint = (
         first["picture_book"],
@@ -161,7 +161,8 @@ def add_all(
     for t in tables:
         headers[t], game[t] = _rows(export / MASTER_DIR / f"{t}.csv")
     first = {t: soc_ids.first(t) for t in tables}
-    first[LISTED] = max(int(r["id"]) for r in game["picture_book_group"]) + 1
+    # the number, not the row: rows 46 and 47 are both No. 46, so the 129 rows end at No. 128
+    first[LISTED] = max(int(r["group"]) for r in game["picture_book_group"]) + 1
     longer = with_dungeons(
         game, more, first["habitat_point_group"], first["habitat_point"]
     )

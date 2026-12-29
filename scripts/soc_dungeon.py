@@ -37,6 +37,7 @@ import soc_event_kinds
 import soc_events
 import soc_flags
 import soc_floor
+import soc_gear_rank
 import soc_habitat_cmp
 import soc_ids
 import soc_inns
@@ -1311,7 +1312,7 @@ def build_map(
     reveal_stairs(p, tilemap)
     doors = ways_out(p, the_plan)
     rooms = with_room_exits(
-        soc_floor.room_cells(gba), [(d.x, d.y) for d in doors], room_doors
+        soc_floor.room_cells(gba), [(d.x, d.y) for d in doors], room_doors, gba
     )
     soc_floor.fit_rooms(collision, gba, rooms)
     if p.source != tileset_of(gba):
@@ -1953,14 +1954,16 @@ def with_room_exits(
     rooms: frozenset[soc_floor.Cell],
     exits: list[soc_floor.Cell],
     room_doors: list[soc_floor.Cell],
+    gba: dict[str, Any],
 ) -> frozenset[soc_floor.Cell]:
     """``rooms`` with each way out that is entered from a room (the GBA does not always mark the
-    stairs in a boss floor's hub as part of it), so it is walked on the room's layer."""
+    stairs in a boss floor's hub as part of it), so it is walked on the room's layer. One that only
+    touches a room's outer wall stays the corridor's: 50 cells of 0xA9's void beside its rooms were
+    a wall to the party on the walkway, where Dawn of Souls lets it fall."""
     extra = {
         (x, y)
         for x, y in exits
-        if (x, y) not in room_doors
-        and any((x + dx, y + dy) in rooms for dx, dy in NEIGHBOURS)
+        if (x, y) not in room_doors and rooms & soc_floor.entered_from(gba, (x, y))
     }
     return rooms | extra
 
@@ -2723,7 +2726,11 @@ def build(
             if any(p.dungeon == d for p in world_floors)
         ],
     )
-    add_text(mod, export, {d.area_key: d.name for d in dungeons})
+    add_text(
+        mod,
+        export,
+        soc_floor.dungeon_names(gba_dir, {d.index: d.area_key for d in dungeons}),
+    )
     add_text(mod, export, soc_floor.chest_text(gba_dir))
     add_text(
         mod,
@@ -2794,6 +2801,7 @@ def build(
     mod.checks.append(lambda out: soc_counts.check(out, want))
     mod.checks.append(lambda out: soc_counts.loose_objects(out, export))
     mod.checks.append(lambda out: soc_habitat_cmp.problems(out, export))
+    mod.checks.append(lambda out: soc_gear_rank.problems(out, export))
     return built
 
 
@@ -3328,7 +3336,9 @@ def add_npcs(
         for e in _read(gba_dir / "event_items.json")["event_items"]
     }
     item_contents = (
-        soc_items.event_item_contents(gba_dir, contents) if contents is not None else {}
+        soc_items.event_item_contents(export, gba_dir, contents)
+        if contents is not None
+        else {}
     )
     next_script = soc_ids.first("script", "event")
     sets, base_parties = _sets_and_parties(export)

@@ -9,7 +9,6 @@ import shutil
 import uuid
 
 from . import words
-from .building import Resources, check_rom, needed_roms
 from .changes import delete
 from .gamefiles import GameFolder, InstallError, hash_or_none
 from .packs import (
@@ -54,19 +53,6 @@ def check_place(game: GameFolder) -> None:
         delete(test)
     if shutil.disk_usage(game.root).free < GAME_BYTES:
         raise InstallError(words.no_room(game))
-
-
-def check_roms(res: Resources, pack: Pack, languages: tuple[str, ...]) -> None:
-    for need in needed_roms(pack, languages):
-        path = res.roms.get(need.key)
-        problem = "It was not chosen." if path is None else check_rom(path, need)
-        if problem:
-            chosen = (pack.languages[c] for c in languages)
-            names = [name for name, rom in chosen if rom == need]
-            raise InstallError(
-                words.rom_problem(need, problem, names, need == pack.rom)
-            )
-        log.info("ROM: %s, SHA-1 %s", need.title, need.sha1)
 
 
 def check_loader(game: GameFolder, files: dict[str, bytes]) -> None:

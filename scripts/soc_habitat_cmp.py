@@ -5,7 +5,8 @@ fall behind them. This reads what the built mod can fight in each dungeon: the p
 (``map``, ``monster_set``), of the tables its plugin draws from by depth and cell (``visits.json``) and of
 its scripts' ``Encount`` commands. Every monster in them, a copy of a base monster counted as the base one,
 must have the dungeon among its entry's locations, and no entry may name a dungeon it is not met in. A
-floor where no step can start a battle is no place to meet one, whatever table it names. The
+floor where no step can start a battle is no place to meet one, whatever table it names; one that has a
+monster set in ``map`` all the same is a difference, since the two files contradict each other. The
 build runs this on every finished mod (``problems``).
 
 usage: soc_habitat_cmp.py --export <game export> --built <mod folder> [--list]
@@ -147,13 +148,26 @@ def compare(fought: Places, shown: Places, areas: set[int]) -> list[str]:
     return out
 
 
+def quiet_with_set(files: Path) -> list[str]:
+    """The dungeons' maps that ``visits.json`` has no battles on, but ``map`` a monster set."""
+    visits, maps = _json(files / VISITS_FILE), table("map", files)
+    floors = {m["map"] for d in visits["dungeons"] for m in d["maps"].values()}
+    return [
+        f"map {floor}: no step on it starts a battle in {VISITS_FILE}, but map.csv gives it monster set {has}"
+        for floor in sorted(floors)
+        if (has := maps[str(floor)]["monster_set_id"]) != NONE
+        and not rolls({"map": floor}, visits)
+    ]
+
+
 def mod_areas(files: Path) -> set[int]:
     return {int(i) for i in table("area", files)}
 
 
 def problems(files: Path, export: Path) -> list[str]:
     """The build's check of the finished folder."""
-    return compare(met(files, export), listed(files, export), mod_areas(files))
+    places = compare(met(files, export), listed(files, export), mod_areas(files))
+    return places + quiet_with_set(files)
 
 
 def main(argv: list[str] | None = None) -> int:

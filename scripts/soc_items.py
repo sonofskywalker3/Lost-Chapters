@@ -31,8 +31,10 @@ from typing import Any
 import soc_content
 import soc_events
 import soc_flags
+import soc_gear_rank
 import soc_ids
 import soc_monsters
+import soc_names
 import soc_resist
 import soc_sort
 import soc_weaponlooks
@@ -121,7 +123,7 @@ RANGE_ALL_ALLIES = "2"
 RANGE_COLUMNS = ("renge_id", "menu_renge_id", "battle_renge_id")
 MEGALIXIR_NAME_KEY = "MSG_ITEM_NAME_SOC_01"
 MEGALIXIR_INFO_KEY = "MSG_ITEM_INF_SOC_01"
-MEGALIXIR_NAME = "Megalixir"
+MEGALIXIR_NAME = "Megalixir"  # as soc_names calls it
 
 # A consumable's model, by its GBA field effect: the base item that does the same thing (by
 # English name, from the player's own text). Effects missing here have no PR equivalent.
@@ -151,6 +153,9 @@ RAISE_STAT = {
 }
 RAISE_MODEL = "Potion"
 PLUS_POWER = 0x103
+# one of FF1 PR's items for each of its two icons, and what those with the flask do
+FLASK_ITEM, POUCH_ITEM = "Potion", "Antidote"
+FLASK_EFFECTS = frozenset({"restore_hp", "restore_mp", "elixir"})
 SOMA_CHARGES = 1
 FULL_CHARGES = 9  # the most charges a spell level holds
 RAISERS_FILE = "items.json"
@@ -205,10 +210,10 @@ def add_megalixir(
     gba_dir: Path,
 ) -> None:
     header, rows = read_rows(export / MASTER_DIR / "item.csv")
-    gba_items = json.loads((gba_dir / "items.json").read_text(encoding="utf-8"))
+    gba_items = soc_names.read(gba_dir, "items.json", export)
     gba = next(i for i in gba_items if i["id"] == MEGALIXIR)
     text = {
-        MEGALIXIR_NAME_KEY: f"<IC_DRAG>{MEGALIXIR_NAME}",
+        MEGALIXIR_NAME_KEY: f"<IC_DRAG>{gba['own_name']}",
         MEGALIXIR_INFO_KEY: gba["description"],  # Dawn of Souls' own line
     }
     item, content = megalixir_rows(header, rows, gba["sell_price"])
@@ -256,11 +261,8 @@ def load(export: Path, gba_dir: Path) -> Game:
         for a in ability
         if (ABILITY_CONTENT, a) in names
     }
-    gba = {
-        k: json.loads((gba_dir / f"{f}.json").read_text(encoding="utf-8"))
-        for k, f in GBA_FILE.items()
-    }
-    spells = json.loads((gba_dir / "spells.json").read_text(encoding="utf-8"))
+    gba = {k: soc_names.read(gba_dir, f"{f}.json", export) for k, f in GBA_FILE.items()}
+    spells = soc_names.read(gba_dir, "spells.json", export)
     _, species = _rows(master / "species_group.csv")
     return Game(
         tables,
@@ -281,24 +283,6 @@ def pr_by_name(game: Game, kind: str) -> dict[str, str]:
         for (ct, pid), n in game.names.items()
         if ct == t and pid in game.tables[kind]
     }
-
-
-def dos_sort_id(game: Game, kind: str, new: dict[str, Any], fallback: str) -> str:
-    """Where a new piece sorts: Dawn of Souls lists it inside its kind (Crystal Mail among body
-    armour), so it takes the sort_id of the base piece just before it in Dawn of Souls' order (a
-    tie sorts by row id, so it lands right after that piece); FF1 PR's own base order is kept."""
-    pr = pr_by_name(game, kind)
-    before = [
-        g
-        for g in game.gba[kind]
-        if not g.get("added_by_extra_content")
-        and soc_content.norm(g["name"]) in pr
-        and g.get("sort_order", -1) < new.get("sort_order", -1)
-    ]
-    if not before:
-        return fallback
-    prev = max(before, key=lambda g: g["sort_order"])
-    return game.tables[kind][pr[soc_content.norm(prev["name"])]]["sort_id"]
 
 
 def base_pairs(game: Game, kind: str) -> list[tuple[dict[str, Any], dict[str, str]]]:
@@ -431,6 +415,19 @@ def effective_species(families: list[str], groups: dict[frozenset[int], str]) ->
     return groups[wanted]
 
 
+def rank_gear(
+    game: Game, kind: str, rows: list[list[str]], listed: dict[str, int]
+) -> None:
+    """Every new row's place in the game's own ranking (soc_gear_rank). ``listed``: a new row's id ->
+    its place in Dawn of Souls' list."""
+    header = game.headers[kind]
+    order = {pr["id"]: g["sort_order"] for g, pr in base_pairs(game, kind)} | listed
+    new = [dict(zip(header, row, strict=True)) for row in rows]
+    ranks = soc_gear_rank.places(kind, list(game.tables[kind].values()), new, order)
+    for row in rows:
+        row[header.index("sort_id")] = ranks[row[header.index("id")]]
+
+
 def equipment_row(
     game: Game,
     kind: str,
@@ -442,7 +439,7 @@ def equipment_row(
     """A new weapon or armour row and the GBA row of its model."""
     model_gba, model = equipment_model(new, base_pairs(game, kind), kind)
     row = dict(model)
-    row.update(id=str(new_id), sort_id=dos_sort_id(game, kind, new, str(new_id)))
+    row["id"] = str(new_id)  # its sort_id: rank_gear, once every new row is there
     for g, col in {**CHECKED[kind], **INFERRED}.items():
         if g in new and col in row:
             row[col] = str(new[g])
@@ -554,11 +551,10 @@ def add_key_items(
     gba_dir: Path,
 ) -> None:
     """The event items (games/ff1-gba event_items.json) the PR lacks, as key items."""
-    path = gba_dir / "event_items.json"
     have = pr_by_name(game, "item")
     model = game.tables["item"][have[soc_content.norm(KEY_ITEM_MODEL)]]
     rows, content_rows, text = [], [], {}
-    for e in json.loads(path.read_text(encoding="utf-8"))["event_items"]:
+    for e in soc_names.read(gba_dir, soc_names.EVENT_ITEMS_FILE, export):
         if e.get("type") != "key_item" or soc_content.norm(e["name"]) in have:
             continue
         item_id = soc_ids.own("item", e["index"], soc_ids.EVENT_ITEM)
@@ -582,7 +578,7 @@ def add_key_items(
                 str(item_id),
             ]
         )
-        text[name_key] = KEY_ICON + e["name"]
+        text[name_key] = KEY_ICON + e["own_name"]
         contents.add("item", e["name"], content_id)
     if rows:
         add_rows(mod, export, TABLE["item"], rows)
@@ -591,25 +587,28 @@ def add_key_items(
         log.info("added %d key items", len(rows))
 
 
-def held_flags(gba_dir: Path, contents: soc_content.Contents) -> dict[str, int]:
+def held_flags(
+    export: Path, gba_dir: Path, contents: soc_content.Contents
+) -> dict[str, int]:
     """ "The party holds event item n" flag -> the item's content id: the plugin keeps each flag
     equal to the bag (Dawn of Souls' check_item looks in the bag, so a Star Ruby kept from the
     main game counts for the giant; FF1 PR's scripts have no item-count branch)."""
     return {
         str(soc_flags.HAVE_FIRST + index): content
-        for index, content in sorted(event_item_contents(gba_dir, contents).items())
+        for index, content in sorted(
+            event_item_contents(export, gba_dir, contents).items()
+        )
     }
 
 
 def event_item_contents(
-    gba_dir: Path, contents: soc_content.Contents
+    export: Path, gba_dir: Path, contents: soc_content.Contents
 ) -> dict[int, int]:
     """Event item index -> PR content id, for those the PR has (or the mod added)."""
-    path = gba_dir / "event_items.json"
     out = {}
-    for e in json.loads(path.read_text(encoding="utf-8"))["event_items"]:
+    for e in soc_names.read(gba_dir, soc_names.EVENT_ITEMS_FILE, export):
         kind = "weapon" if e.get("type") == "weapon" else "item"
-        found = contents.lookup({"type": kind, "name": e["name"], "id": e["index"]})
+        found = contents.lookup({**e, "type": kind, "id": e["index"]})
         if found is not None:
             out[e["index"]] = found[0]
     return out
@@ -627,6 +626,15 @@ def raiser(g: dict[str, Any]) -> dict[str, Any]:
 
 def _icon(name: str) -> str:
     return name[: name.index(">") + 1] if name.startswith("<") else ""
+
+
+def item_icon(game: Game, g: dict[str, Any]) -> str:
+    """The icon FF1 PR gives that kind of item: the flask of its potions, ethers and Elixir for what
+    restores HP or MP, the pouch of all its others. Its tonics and drinks have the pouch where Dawn of
+    Souls has the flask, so the Faerie Tonic does too."""
+    like = FLASK_ITEM if g.get("field_effect") in FLASK_EFFECTS else POUCH_ITEM
+    by = pr_by_name(game, "item")
+    return _icon(game.names[(CONTENT_TYPE["item"], by[soc_content.norm(like)])])
 
 
 def add_all(
@@ -653,9 +661,7 @@ def add_all(
     for kind in ("item", "weapon", "armor"):
         have = pr_by_name(game, kind)
         new_rows, content_rows, text = [], [], {}
-        # new weapons and armour take their row ids in Dawn of Souls' list order: several share a base
-        # piece's sort_id (dos_sort_id) and FF1 PR breaks ties by row id (Lightbringer, Ragnarok,
-        # Ultima Weapon after Excalibur, as Dawn of Souls lists them)
+        # new weapons and armour take their row ids in Dawn of Souls' list order
         listed = (
             game.gba[kind]
             if kind == "item"
@@ -670,7 +676,7 @@ def add_all(
             if kind == "item":
                 new_id = soc_ids.own(kind, g["id"], kind)
                 row = item_row(game, g, new_id, spells)
-                icon = _icon(game.names[(CONTENT_TYPE["item"], "1")])
+                icon = item_icon(game, g)
             else:
                 new_id = soc_ids.own(kind, g["sort_order"], kind)
                 row, model_gba = equipment_row(game, kind, g, new_id, resist, jobs)
@@ -706,7 +712,7 @@ def add_all(
                     str(new_id),
                 ]
             )
-            text[name_key] = icon + g["name"]
+            text[name_key] = icon + g["own_name"]
             text[info_key] = soc_events.pr_text(g.get("description", ""))
             contents.add(kind, g["name"], content_id)
             if kind == "item" and g.get("field_effect") in RAISE_STAT:
@@ -718,6 +724,9 @@ def add_all(
                 gear.setdefault(effect, []).append(content_id)
                 if kind == "weapon":
                     gear["attack_" + str(content_id)] = int(row.get("attack", 0))
+        if new_rows and kind != "item":
+            order = {str(c): at for (k, at), c in places.items() if k == kind}
+            rank_gear(game, kind, new_rows, order)
         if new_rows:
             add_rows(mod, export, TABLE[kind], new_rows)
             add_rows(mod, export, "content", content_rows)
@@ -739,7 +748,7 @@ def add_all(
             indent=1,
         )
     add_key_items(game, mod, export, contents, gba_dir)
-    held = held_flags(gba_dir, contents)
+    held = held_flags(export, gba_dir, contents)
     if held:
         data = json.loads(mod.extra_files.get(RAISERS_FILE, "{}"))
         data["held"] = held

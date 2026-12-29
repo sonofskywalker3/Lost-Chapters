@@ -110,17 +110,24 @@ DEFAULT_SCHEMA = Schema()
 
 def chest_text(gba_dir: Path) -> dict[str, str]:
     """The chests' lines, from the player's ROM: its %0 is the item, or the amount and the gil word."""
-    path = soc_inputs.need(gba_dir / soc_languages.LANG_DIR / "en.json")
-    rom = json.loads(path.read_text(encoding="utf-8"))
+    lang = soc_inputs.rom_languages(gba_dir)[0]
+    rom = soc_languages.load(gba_dir, lang)
     gil = soc_languages.AMOUNT + rom[soc_languages.GIL_TABLE][0]
     out = {}
     for key, index in CHEST_LINES.items():
-        line = soc_languages.page_text(rom[soc_languages.DIALOGUE][index], "en")
+        line = soc_languages.page_text(rom[soc_languages.DIALOGUE][index], lang)
         if not line.strip():
-            raise ValueError(f"{path}: dialogue 0x{index:X}, a chest's line, is empty")
+            raise ValueError(f"{lang}: dialogue 0x{index:X}, a chest's line, is empty")
         fill = gil if key == MSG_CHEST_GIL else ITEM_NAME
         out[key] = line.replace(soc_languages.ITEM_FIELD, fill)
     return out
+
+
+def dungeon_names(gba_dir: Path, keys: dict[int, str]) -> dict[str, str]:
+    """The dungeons' names, from the player's ROM; ``keys``: the text key of each dungeon number."""
+    lang = soc_inputs.rom_languages(gba_dir)[0]
+    names = soc_languages.load(gba_dir, lang)["dungeons"]
+    return {key: soc_languages.name_text(names[n], lang) for n, key in keys.items()}
 
 
 # A map without a collision layer its group's other maps have (Mount Gulg B1 has no
@@ -342,6 +349,21 @@ def reachable(
                 continue
             todo.append((nx, ny))
     return seen
+
+
+def entered_from(gba: dict[str, Any], cell: Cell) -> frozenset[Cell]:
+    """The cells beside ``cell`` that the GBA's edges let the party step onto it from."""
+    w, h = gba["width"], gba["height"]
+    coll = gba["collision"]
+    x, y = cell
+    out: set[Cell] = set()
+    for (dx, dy), (mine, theirs) in EDGE_STOPS.items():
+        nx, ny = x - dx, y - dy
+        if not (0 <= nx < w and 0 <= ny < h) or coll[ny * w + nx] == BLOCKED_ALL:
+            continue
+        if not (coll[ny * w + nx] & mine or coll[y * w + x] & theirs):
+            out.add((nx, ny))
+    return frozenset(out)
 
 
 def crosses_edge(gba: dict[str, Any]) -> bool:

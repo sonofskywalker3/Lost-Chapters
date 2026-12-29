@@ -130,7 +130,7 @@ WHOLE: dict[int, RomFloor] = whole()
 
 EXTRACT_AGAIN = (
     "make the extract again (uv run python scripts/legacy/ff1 extract "
-    '"<Dawn of Souls (USA).gba>" <gba dir> --all)'
+    '"<Dawn of Souls ROM>" <gba dir> --all)'
 )
 
 

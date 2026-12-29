@@ -64,15 +64,17 @@ EXTRACT_SINGLES = (
     "spells.json",
     "weapons.json",
     "sky/clouds.json",
-    "text/lang/en.json",
+    "text/msgset_ids.json",
     "text/msgsets.json",
 )
 # what the build reads as "none there" when the extract's file lacks it: one made before it had it
 EXTRACT_FIELDS = {
     "dungeons.json": ("alternate_map", "beaver_task", "dragon_trial", "npc_deals"),
     "encounters.json": ("terrain_classes", "terrain_maps", "terrain_rates"),
-    "text/lang/en.json": ("chest_gil",),
 }
+MANIFEST_FIELD = "languages"  # what the ROM holds, its own first
+LANGUAGE_FILE = "text/lang/{}.json"
+LANGUAGE_FIELDS = ("chest_gil",)
 MAP_FIELD = "terrain"
 SKIES = "sky/clouds_*.png"
 OLD = "(from an older extract: no {})"
@@ -84,7 +86,7 @@ GET_EXPORT = (
     '--out <export> --groups "*"'
 )
 GET_EXTRACT = (
-    'extract the ROM again: uv run python scripts/legacy/ff1 extract "<Dawn of Souls (USA).gba>" '
+    'extract the ROM again: uv run python scripts/legacy/ff1 extract "<Dawn of Souls ROM>" '
     "<gba folder> --all"
 )
 GET_GAME = (
@@ -230,6 +232,15 @@ def group_gaps(folder: Path) -> Iterator[Path]:
         yield folder / (f"{asset}.spritedata" if field else asset)
 
 
+def rom_languages(gba: Path) -> tuple[str, ...]:
+    """The languages the extracted ROM holds; the first is the one the build's lines are made in."""
+    path = need(gba / MANIFEST)
+    held = json.loads(path.read_text(encoding="utf-8")).get(MANIFEST_FIELD)
+    if not held:
+        raise MissingInput(gba / f"{MANIFEST} {OLD.format(MANIFEST_FIELD)}")
+    return tuple(held)
+
+
 def export_gaps(export: Path) -> list[Path]:
     tables = [export / MASTER_TABLES / t for t in GROUP_TABLES]
     if missing := [t for t in tables if not t.is_file()]:
@@ -239,7 +250,8 @@ def export_gaps(export: Path) -> list[Path]:
 
 def _older_files(gba: Path) -> Iterator[Path]:
     """The extract's files that lack what a later extract holds in them."""
-    for name, fields in EXTRACT_FIELDS.items():
+    texts = {LANGUAGE_FILE.format(lang): LANGUAGE_FIELDS for lang in rom_languages(gba)}
+    for name, fields in {**EXTRACT_FIELDS, **texts}.items():
         path = gba / name
         if path.is_file():
             held = json.loads(path.read_text(encoding="utf-8"))
@@ -270,8 +282,13 @@ def extract_gaps(gba: Path, maps: Iterable[str] = ()) -> list[Path]:
     manifest = gba / MANIFEST
     if not manifest.is_file():
         return [manifest]
-    counts = json.loads(manifest.read_text(encoding="utf-8"))["counts"]
-    gaps = [gba / name for name in EXTRACT_SINGLES if not (gba / name).is_file()]
+    said = json.loads(manifest.read_text(encoding="utf-8"))
+    counts = said["counts"]
+    if not said.get(MANIFEST_FIELD):
+        return [gba / f"{MANIFEST} {OLD.format(MANIFEST_FIELD)}"]
+    texts = [LANGUAGE_FILE.format(lang) for lang in said[MANIFEST_FIELD]]
+    singles = (*EXTRACT_SINGLES, *texts)
+    gaps = [gba / name for name in singles if not (gba / name).is_file()]
     for kind, pattern in EXTRACT_FILES.items():
         have = sum(1 for _ in gba.glob(pattern))
         if not have or have < counts.get(kind, 0):

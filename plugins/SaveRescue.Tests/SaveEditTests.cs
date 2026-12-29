@@ -8,7 +8,7 @@ using Xunit;
 
 public class SaveEditTests
 {
-    private const int Potion = 2, Sword = 63, ModSword = 300, ModItem = 311, ModMap = 922;
+    private const int Potion = 2, Sword = 63, ModSword = 300, ModItem = 311, ModMap = 922, ModCondition = 34;
     private const uint HighBit = 1u << 31; // the game's flag words have no sign
     private const int EmptyHand = 62, EmptyShield = 130;
 
@@ -17,12 +17,14 @@ public class SaveEditTests
     {
         public bool HasContent(int id) => id < 300;
         public bool HasMap(int id) => id < 900;
+        public bool HasCondition(int id) => id < ModCondition;
     }
 
     private sealed class Modded : IGameTables
     {
         public bool HasContent(int id) => true;
         public bool HasMap(int id) => true;
+        public bool HasCondition(int id) => true;
     }
 
     private static string List(IEnumerable<string> items) =>
@@ -33,10 +35,15 @@ public class SaveEditTests
     private static string Vehicle(int id, int map, int x = 1000, int y = 1000) =>
         $"{{\"position\":{{\"x\":{x}.0,\"y\":{y}.0,\"z\":0.0}},\"direction\":4,\"id\":{id},\"mapId\":{map},\"enable\":true,\"timeStampTicks\":639335675608230701}}";
 
-    private static string Member(int hand)
+    private static string Member(int hand, params int[] conditions)
     {
+        var has = new JsonObject { ["target"] = new JsonArray(conditions.Select(i => (JsonNode)i).ToArray()) };
+        var parameter = new JsonObject { ["currentHP"] = 35, ["currentConditionList"] = has.ToJsonString() };
         var worn = new JsonObject { ["keys"] = new JsonArray(1, 2), ["values"] = new JsonArray(Item(hand, 1), Item(EmptyShield, 9)) };
-        return new JsonObject { ["name"] = "Ändii", ["equipmentList"] = worn.ToJsonString() }.ToJsonString();
+        return new JsonObject
+        {
+            ["name"] = "Ändii", ["parameter"] = parameter.ToJsonString(), ["equipmentList"] = worn.ToJsonString(),
+        }.ToJsonString();
     }
 
     private static SaveTexts Save(
@@ -108,6 +115,21 @@ public class SaveEditTests
         JsonObject member = Parse(In(Parse(r.Texts.User), "ownedCharacterList")["target"]![0]!.GetValue<string>());
         Assert.Equal(new[] { Item(EmptyHand, 5), Item(EmptyShield, 9) }, In(member, "equipmentList")["values"]!.AsArray().Select(v => v!.GetValue<string>()));
         Assert.Equal("Ändii", member["name"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void A_condition_the_game_has_no_row_for_leaves_the_character_and_the_others_stay()
+    {
+        SaveTexts save = Save();
+        JsonObject user = Parse(save.User);
+        user["ownedCharacterList"] = List(new[] { Member(Sword, 3, ModCondition), Member(Sword, 3) });
+        save = save with { User = user.ToJsonString() };
+        Rescued r = SaveEdit.Rescue(save, new Unmodded())!;
+        JsonArray party = In(Parse(r.Texts.User), "ownedCharacterList")["target"]!.AsArray();
+        JsonObject[] parameters = party.Select(m => In(Parse(m!.GetValue<string>()), "parameter")).ToArray();
+        Assert.All(parameters, p => Assert.Equal(("{\"target\":[3]}", 35), ((string)p["currentConditionList"]!, (int)p["currentHP"]!)));
+        Assert.Empty(r.Removed);
+        Assert.Null(SaveEdit.Rescue(save, new Modded()));
     }
 
     [Theory]

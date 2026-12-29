@@ -21,9 +21,10 @@ from legacy.common.binary import Rom
 from legacy.common.gfx import bgr555_to_rgba
 from legacy.common.lz import lz77_decompress
 
+from .regions import where
+
 log = logging.getLogger("legacy.ff1.battle_backgrounds")
 
-TABLE = 0x222604
 ENTRY = 12
 COUNT = 39
 RAW_READ = 0x10000
@@ -42,7 +43,9 @@ def _resource(rom: Rom, pointer: int) -> bytes:
 
 
 def render(rom: Rom, index: int) -> Image.Image:
-    tiles_p, pal_p, map_p = struct.unpack_from("<III", rom.data, TABLE + ENTRY * index)
+    tiles_p, pal_p, map_p = struct.unpack_from(
+        "<III", rom.data, where(rom).background_table + ENTRY * index
+    )
     tiles = _resource(rom, tiles_p)[HEADER:]
     pal = _resource(rom, pal_p)
     colours = [

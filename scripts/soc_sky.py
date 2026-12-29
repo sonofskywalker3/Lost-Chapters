@@ -63,7 +63,7 @@ def _motion(gba_dir: Path) -> dict[str, Any]:
     if not path.is_file():
         raise SkyError(
             f"{path} is missing: make the extract again "
-            '(uv run python scripts/legacy/ff1 extract "<Dawn of Souls (USA).gba>" <gba dir> --all)'
+            '(uv run python scripts/legacy/ff1 extract "<Dawn of Souls ROM>" <gba dir> --all)'
         )
     return json.loads(path.read_text(encoding="utf-8"))
 

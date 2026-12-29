@@ -28,6 +28,7 @@ from typing import Any
 import soc_content
 import soc_ids
 import soc_inputs
+import soc_names
 import soc_resist
 import soc_thumbnails
 from PIL import Image
@@ -398,6 +399,11 @@ def act_table(game: Game, new: dict[str, Any]) -> tuple[list[int], list[float]]:
     return acts, rates
 
 
+def label(g: dict[str, Any]) -> str:
+    """The monster's name in its AI script's own (never shown): plain letters, or its number."""
+    return g["name"] if g["name"].isascii() else f"{g['id']:03d}"
+
+
 def ai_script(name: str, acts: list[int], rates: list[float]) -> dict[str, Any]:
     """A battle AI as the base monsters' simple ones are (sc_ai_027_Hellhound): wait, act from
     one table, loop."""
@@ -453,12 +459,12 @@ def load(export: Path, gba_dir: Path) -> Game:
             for r in csv.DictReader(f)
             if r["type_id"] == "4"
         }
-    gba = json.loads((gba_dir / "monsters.json").read_text(encoding="utf-8"))
+    gba = soc_names.read(gba_dir, "monsters.json", export)
     ai = {
         int(p.stem, 16): json.loads(p.read_text(encoding="utf-8"))
         for p in soc_inputs.need_some(gba_dir / "ai", "*.json")
     }
-    spells = json.loads((gba_dir / "spells.json").read_text(encoding="utf-8"))
+    spells = soc_names.read(gba_dir, "spells.json", export)
     game = Game(header, rows, text, abilities, gba, ai, spells)
     members: dict[str, set[int]] = {}
     with (master / "species_group.csv").open(encoding="utf-8", newline="") as f:
@@ -495,7 +501,7 @@ def add_all(
         mod.put_json(
             AI_GROUP,
             f"{AI_RES}/{script_name}",
-            ai_script(g["name"], acts, rates),
+            ai_script(label(g), acts, rates),
             script_name,
         )
         group = group_name(g["id"])
@@ -503,7 +509,7 @@ def add_all(
         assets.append([str(asset_id), group, "c00", "0", "0", "0", "0"])
         add_image(mod, gba_dir / g["sprite"], group)
         soc_thumbnails.add(mod, gba_dir / body(g), group, "c00", g["id"])
-        text[name_key(g["id"])] = g["name"]
+        text[name_key(g["id"])] = g["own_name"]
     copies, copy_rows, copy_scripts = add_copies(game, mod, contents, resist)
     rows += copy_rows
     scripts += copy_scripts
@@ -536,14 +542,14 @@ def add_all(
 # defeated copy counts for its base monster's bestiary entry (plugin Battles.cs).
 COPIES_FILE = "monster_copies.json"
 REUSED_BASE = (
-    "White Dragon",
-    "Red Dragon",
-    "Dragon Zombie",
-    "Green Dragon",
-    "Blue Dragon",
-    "Vampire",
-    "Astos",
-    "Wyrm",
+    60,  # Vampire
+    66,  # White Dragon
+    67,  # Red Dragon
+    68,  # Dragon Zombie
+    84,  # Wyrm
+    106,  # Green Dragon
+    107,  # Blue Dragon
+    113,  # Astos
 )
 
 
@@ -590,7 +596,7 @@ def add_copies(
     ids: dict[int, int] = {}
     rows, scripts = [], []
     for g in game.gba[:FIRST_NEW]:
-        if g["name"] not in REUSED_BASE:
+        if g["id"] not in REUSED_BASE:
             continue
         pr_id = soc_ids.own("monster", g["id"])
         script_id = soc_ids.own("monster_ai_script", g["id"])
@@ -603,7 +609,7 @@ def add_copies(
         mod.put_json(
             AI_GROUP,
             f"{AI_RES}/{script_name}",
-            ai_script(g["name"], acts, rates),
+            ai_script(label(g), acts, rates),
             script_name,
         )
     return ids, rows, scripts

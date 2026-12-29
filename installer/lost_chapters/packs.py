@@ -50,39 +50,53 @@ FF1 = Game(
 GAMES = (FF1,)
 
 
+LANGUAGES = {
+    "en": "English",
+    "de": "German",
+    "fr": "French",
+    "it": "Italian",
+    "es": "Spanish",
+    "ja": "Japanese",
+}
+
+
 @dataclass(frozen=True)
-class RomNeed:
-    """A ROM a pack takes something from. ``key`` is its name in scripts/legacy/common/rom.py."""
+class Release:
+    """A ROM a pack can be built from, on its own. ``key`` is its name in scripts/legacy/common/rom.py."""
 
     key: str
     label: str
     title: str
     sha1: str
+    code: str  # the game code in the ROM's header
+    # those its text is in, as in scripts/legacy/ff1/regions.py; the game's other languages show the first
+    languages: tuple[str, ...]
 
 
-USA = RomNeed(
+USA = Release(
     "ff12_gba_us",
-    "USA ROM",
+    "the USA release",
     "Final Fantasy I & II: Dawn of Souls (USA)",
     "6472695d69661490f78245e2982e1e676c080be7",
+    "BFFE",
+    ("en",),
 )
-EUROPE = RomNeed(
+EUROPE = Release(
     "ff12_gba_eu",
-    "European ROM",
+    "the European release",
     "Final Fantasy I & II: Dawn of Souls (Europe) (En,Fr,De,Es,It)",
     "200c4aaae84720f56c8140f7e8d0086292121c4b",
+    "BFFP",
+    ("en", "de", "fr", "it", "es"),
 )
-JAPAN = RomNeed(
+JAPAN = Release(
     "ff12_gba_jp",
-    "Japanese ROM",
+    "the Japanese release",
     "Final Fantasy I, II Advance (Japan) (Rev 1)",
     "3d1c580b9b3007f6f910d80f4c7421f5d2e19dbe",
+    "BFFJ",
+    ("ja",),
 )
-
-
-# The other languages need a second ROM on top of the USA one, so for now they are not offered: no word of them
-# in the window or in --help. The options still work, and a pack installed with some keeps them.
-OTHER_LANGUAGES_OFFERED = False
 
 
 @dataclass(frozen=True)
@@ -98,14 +112,17 @@ class Pack:
     log: str  # what its plugin writes in BepInEx, for the report
     # lets the game open saves made with the pack when the pack is gone, so it stays by itself
     rescue: str
-    rom: RomNeed  # always needed
-    languages: dict[str, tuple[str, RomNeed]]  # code -> name, the ROM it needs
+    roms: tuple[Release, ...]  # any one of them is enough
+
+    def holding(self, language: str) -> tuple[Release, ...]:
+        """The releases with text in ``language``."""
+        return tuple(r for r in self.roms if language in r.languages)
 
 
 SOUL_OF_CHAOS = Pack(
     key="soul-of-chaos",
     title="Soul of Chaos",
-    version="0.1.2",
+    version="0.1.3",
     stage="beta",
     game=FF1,
     about="the four bonus dungeons of Dawn of Souls, with their monsters, bosses and treasure",
@@ -113,14 +130,7 @@ SOUL_OF_CHAOS = Pack(
     plugin="SoulOfChaos.dll",
     log="SoulOfChaos-log.txt",
     rescue="SaveRescue.dll",
-    rom=USA,
-    languages={
-        "de": ("German", EUROPE),
-        "fr": ("French", EUROPE),
-        "it": ("Italian", EUROPE),
-        "es": ("Spanish", EUROPE),
-        "ja": ("Japanese", JAPAN),
-    },
+    roms=(USA, EUROPE, JAPAN),
 )
 PACKS = {p.key: p for p in (SOUL_OF_CHAOS,)}
 

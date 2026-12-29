@@ -100,9 +100,14 @@ class Shops:
     missing: list[str] = field(default_factory=list)
     spell_kind: dict[str, str] = field(default_factory=dict)  # norm name -> white/black
 
+    def spell_name(self, good: dict[str, Any]) -> str:
+        known = self.contents.known
+        name = known.known_as("spell", good["id"]) if known else None
+        return soc_content.norm(name or good["name"])
+
     def content(self, good: dict[str, Any]) -> int | None:
         if good["type"] == "spell":
-            return self.spell_content.get(soc_content.norm(good["name"]))
+            return self.spell_content.get(self.spell_name(good))
         got = self.contents.lookup(good)
         return got[0] if got else None
 
@@ -112,7 +117,7 @@ class Shops:
         are white or black in the PR."""
         first = shop["goods"][0]
         if first["type"] == "spell":
-            return self.spell_kind.get(soc_content.norm(first["name"]), "white")
+            return self.spell_kind.get(self.spell_name(first), "white")
         return GRAPHIC_KIND.get(shop.get("graphic", 0), first["type"])
 
     def group(self, shop: int) -> int | None:

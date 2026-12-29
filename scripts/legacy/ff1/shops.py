@@ -15,23 +15,21 @@ from typing import Any
 from legacy.common.binary import Rom
 
 from . import tables
+from .regions import where
 
-SHOP_TABLE = 0x1E070C
 SHOP_COUNT = 51
 SHOP_RECORD = 8
 ARMOR, WEAPON, ITEM = 0xFC, 0xFD, 0xFE
 MARKERS = {ARMOR: "armor", WEAPON: "weapon", ITEM: "item"}
 COUNT_MASK = 0x0F
 GRAPHIC_SHIFT = 4
-WHITE_MAGIC_SHOPS = 0x213338
-BLACK_MAGIC_SHOPS = 0x213348
 MAGIC_LEVELS = 8
 
 Row = dict[str, Any]
 
 
 def read_shop(rom: Rom, index: int) -> Row:
-    base = SHOP_TABLE + SHOP_RECORD * index
+    base = where(rom).shop_table + SHOP_RECORD * index
     head = rom.u8(base)
     at, kind, goods = rom.gba_pointer(base + 4), "spell", []
     while len(goods) < head & COUNT_MASK:
@@ -54,9 +52,9 @@ def read_shops(rom: Rom) -> Row:
     return {
         "shops": [read_shop(rom, n) for n in range(SHOP_COUNT)],
         "white_magic_shops": [
-            rom.u16(WHITE_MAGIC_SHOPS + 2 * i) for i in range(MAGIC_LEVELS)
+            rom.u16(where(rom).white_magic_shops + 2 * i) for i in range(MAGIC_LEVELS)
         ],
         "black_magic_shops": [
-            rom.u16(BLACK_MAGIC_SHOPS + 2 * i) for i in range(MAGIC_LEVELS)
+            rom.u16(where(rom).black_magic_shops + 2 * i) for i in range(MAGIC_LEVELS)
         ],
     }

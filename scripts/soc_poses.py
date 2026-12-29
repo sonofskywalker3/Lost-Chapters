@@ -142,7 +142,7 @@ def sprite_states(gba_dir: Any) -> dict[int, list[list[int]]]:
     if index and "states" not in index[0]:
         raise ValueError(
             f"{path} has no sprite states: extract again "
-            "(uv run python scripts/legacy/ff1 extract <Dawn of Souls (USA).gba> <dir> --all)"
+            "(uv run python scripts/legacy/ff1 extract <Dawn of Souls ROM> <dir> --all)"
         )
     return {e["id"]: e["states"] for e in index}
 

@@ -30,24 +30,18 @@ from legacy.common import gfx
 from legacy.common.binary import Rom
 from legacy.common.lz import lz77_decompress
 
+from . import maps
+from .regions import where
+
 log = logging.getLogger(__name__)
 
-ROM_BASE = 0x08000000
-TILEMAP = 0x08493AA4
-TILES = 0x084942B0
-PALETTES = {"blue": 0x08494EB4, "sunset": 0x08494EDC}
+PALETTES = ("blue", "sunset")
 SUNSET_MAP = 0xC6
 OWN_MAPS = (0xA9, 0xC6)
-TILESET_WORDS = 0x0821F274
-TILESET_RECORD = 32
-TILESET_FIELD = 4
 CLOUD_TILESET = 0x21
-SPRITE_PICTURES = 0x082160A0
-SPRITE_SPEEDS = 0x082160A8
 SPRITE_COUNT = 6
 SPRITE_IDS = {"blue": 0xC2, "sunset": 0xC3}
 SCROLL_STEP = 0x21  # 1/256 px a frame (immediate at 0x080599B0)
-SCROLL_STEP_AT = 0x080599B0
 FIXED_ONE = 256
 FRAMES_PER_SECOND = 60
 WRAP_BELOW_X = -40  # px, 0xFFFFD800 >> 8 (0x080599E2)
@@ -69,21 +63,17 @@ THUMB_MOVS_ADDS_IMM = 0x30  # high byte of "adds r0, #imm"
 
 
 class CloudError(ValueError):
-    """The ROM does not hold the cloud layer where the USA ROM has it."""
+    """The ROM does not hold the cloud layer where its release keeps it."""
 
 
-def _off(address: int) -> int:
-    return address - ROM_BASE
-
-
-def _check_type(rom: Rom, address: int, kind: int) -> None:
-    if rom.u32(_off(address)) != kind:
-        raise CloudError(f"no resource of type {kind} at 0x{address:08X}")
+def _check_type(rom: Rom, offset: int, kind: int) -> None:
+    if rom.u32(offset) != kind:
+        raise CloudError(f"no resource of type {kind} at 0x{offset:X}")
 
 
 def cloud_tiles(rom: Rom) -> list[list[int]]:
     """The layer's 8x8 tiles, as colour indices."""
-    data, _ = lz77_decompress(rom.data, _off(TILES))
+    data, _ = lz77_decompress(rom.data, where(rom).cloud_tiles)
     if int.from_bytes(data[0:4], "little") != TILES_TYPE:
         raise CloudError("the cloud tiles' header is not type 1")
     count = int.from_bytes(data[4:8], "little")
@@ -91,24 +81,25 @@ def cloud_tiles(rom: Rom) -> list[list[int]]:
 
 
 def cloud_palette(rom: Rom, name: str) -> list[gfx.Rgba]:
-    address = PALETTES[name]
-    _check_type(rom, address, PALETTE_TYPE)
-    count = rom.u32(_off(address) + 4)
-    raw = rom.bytes_at(_off(address) + HEADER, count * 2)
+    at = where(rom)
+    offset = {"blue": at.cloud_palette_blue, "sunset": at.cloud_palette_sunset}[name]
+    _check_type(rom, offset, PALETTE_TYPE)
+    count = rom.u32(offset + 4)
+    raw = rom.bytes_at(offset + HEADER, count * 2)
     return gfx.read_palette(raw, 0, count, transparent_index=0)
 
 
 def cloud_picture(rom: Rom, palette: str) -> Image.Image:
     """The whole BG1 layer (256 x 256), in one of its two palettes."""
-    _check_type(rom, TILEMAP, TILEMAP_TYPE)
-    width = rom.u8(_off(TILEMAP) + 8)
-    height = rom.u8(_off(TILEMAP) + 9)
+    tilemap = where(rom).cloud_tilemap
+    _check_type(rom, tilemap, TILEMAP_TYPE)
+    width, height = rom.u8(tilemap + 8), rom.u8(tilemap + 9)
     tiles = cloud_tiles(rom)
     colours = cloud_palette(rom, palette)
     img = Image.new("RGBA", (width * TILE, height * TILE))
     px = img.load()
     for cell in range(width * height):
-        entry = rom.u16(_off(TILEMAP) + TILEMAP_HEADER + cell * 2)
+        entry = rom.u16(tilemap + TILEMAP_HEADER + cell * 2)
         pixels = gfx.flip_tile(
             tiles[entry & INDEX_MASK], bool(entry & HFLIP), bool(entry & VFLIP)
         )
@@ -121,28 +112,26 @@ def cloud_picture(rom: Rom, palette: str) -> Image.Image:
 def cloud_maps(rom: Rom) -> list[int]:
     """Every map the clouds are on: tileset 0x21, plus 0xA9 and 0xC6 by id."""
     found = {
-        m
-        for m in range(MAP_COUNT)
-        if rom.u32(_off(TILESET_WORDS) + m * TILESET_RECORD + TILESET_FIELD)
-        == CLOUD_TILESET
+        m for m in range(MAP_COUNT) if maps.read_header(rom, m).tileset == CLOUD_TILESET
     }
     return sorted(found | set(OWN_MAPS))
 
 
 def motion(rom: Rom) -> dict[str, object]:
     """The numbers the per-frame code moves the layer and the sprites by."""
-    step = rom.u16(_off(SCROLL_STEP_AT))
+    at = where(rom)
+    step = rom.u16(at.cloud_scroll_step)
     if step >> 8 != THUMB_MOVS_ADDS_IMM or step & 0xFF != SCROLL_STEP:
         raise CloudError(
-            f"the scroll step at 0x{SCROLL_STEP_AT:08X} is not adds r0, #0x21"
+            f"the scroll step at 0x{at.cloud_scroll_step:X} is not adds r0, #0x21"
         )
     return {
         "layer_px_per_frame": SCROLL_STEP / FIXED_ONE,
         "layer_px_per_second": SCROLL_STEP * FRAMES_PER_SECOND / FIXED_ONE,
         "sprites": [
             {
-                "picture": rom.u8(_off(SPRITE_PICTURES) + i),
-                "px_per_frame_256": rom.u32(_off(SPRITE_SPEEDS) + i * 4),
+                "picture": rom.u8(at.cloud_sprite_pictures + i),
+                "px_per_frame_256": rom.u32(at.cloud_sprite_speeds + i * 4),
             }
             for i in range(SPRITE_COUNT)
         ],

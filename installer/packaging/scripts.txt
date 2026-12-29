@@ -15,6 +15,7 @@ legacy/ff1/battles.py
 legacy/ff1/cli.py
 legacy/ff1/clouds.py
 legacy/ff1/dungeons.py
+legacy/ff1/eu_maps.py
 legacy/ff1/event_ops.py
 legacy/ff1/events.py
 legacy/ff1/extract_maps.py
@@ -31,6 +32,8 @@ legacy/ff1/psp_iso.py
 legacy/ff1/psp_labyrinth.py
 legacy/ff1/psp_tables.py
 legacy/ff1/psp_text.py
+legacy/ff1/region_record.py
+legacy/ff1/regions.py
 legacy/ff1/shops.py
 legacy/ff1/sprites.py
 legacy/ff1/tables.py
@@ -59,6 +62,7 @@ soc_events.py
 soc_fieldsprites.py
 soc_flags.py
 soc_floor.py
+soc_gear_rank.py
 soc_habitat_cmp.py
 soc_ids.py
 soc_inn_scene.py
@@ -76,6 +80,7 @@ soc_layout.py
 soc_modwriter.py
 soc_monsters.py
 soc_moods.py
+soc_names.py
 soc_newlooks.py
 soc_newtiles.py
 soc_npcs.py

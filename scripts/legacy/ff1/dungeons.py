@@ -34,6 +34,7 @@ from legacy.common.binary import Rom
 from legacy.common.errors import FormatError
 
 from . import fields, layout
+from .regions import where
 from .tables import content_name
 
 Row = dict[str, Any]
@@ -51,10 +52,10 @@ CONTENT_TYPE_MASK = 0xFF
 CONTENT_ID_SHIFT = 8
 CONTENT_ID_MASK = 0xFFFF
 GIL_MASK = 0x7FFFFFFF
-EVENT_ITEM_COUNT = (layout.CHEST_COUNT_TABLE - layout.EVENT_ITEM_TABLE) // 2
-# 4-byte records used by the item command's trade list (dos-notes).
-TRADE_TABLE = 0x218954
-TRADE_RECORDS = 10  # the records after these are a different table
+EVENT_ITEM_COUNT = 38
+TRADE_RECORDS = (
+    10  # the trade list's records; the ones after these are a different table
+)
 DUNGEON_LABELS: tuple[str, ...] = ("earthgift", "hellfire", "lifespring", "whisperwind")
 
 
@@ -97,7 +98,7 @@ def decode_content(rom: Rom, word: int) -> Row:
 def read_chest_table(rom: Rom) -> list[Row]:
     """The fixed chests' contents, by the chest number a map's chest feature names."""
     return [
-        {"chest": n, **decode_content(rom, rom.u32(layout.CHEST_TABLE + 4 * n))}
+        {"chest": n, **decode_content(rom, rom.u32(where(rom).chest_table + 4 * n))}
         for n in range(layout.CHEST_TABLE_COUNT)
     ]
 
@@ -106,7 +107,7 @@ def read_event_items(rom: Rom) -> list[Row]:
     """What the item command gives, takes or checks: a type byte and an id byte per index."""
     rows = []
     for index in range(EVENT_ITEM_COUNT):
-        offset = layout.EVENT_ITEM_TABLE + 2 * index
+        offset = where(rom).event_item_table + 2 * index
         kind = fields.id_name(rom.u8(offset), fields.CONTENT_TYPES)
         row: Row = {"index": index, "type": kind, "id": rom.u8(offset + 1)}
         if kind in fields.CONTENT_TYPES:
@@ -132,10 +133,10 @@ def read_dragon_trial(rom: Rom) -> Row:
         ]
 
     return {
-        "kind_rows": rows(layout.TRIAL_KIND_ROWS),
-        "count_rows": rows(layout.TRIAL_COUNT_ROWS),
+        "kind_rows": rows(where(rom).trial_kind_rows),
+        "count_rows": rows(where(rom).trial_count_rows),
         "dragon_formations": [
-            rom.u32(layout.TRIAL_DRAGON_FORMATIONS + WORD * k)
+            rom.u32(where(rom).trial_dragon_formations + WORD * k)
             for k in range(layout.TRIAL_KINDS)
         ],
         "texts": {k: dialogue(rom, t) for k, t in layout.TRIAL_TEXTS.items()},
@@ -158,16 +159,18 @@ def read_npc_deals(rom: Rom) -> Row:
     and 0xB7 (index 1), and the robots' events and slots (index 2, with the trade records)."""
     tables = []
     for index in range(layout.NPC_DEAL_SHUFFLED):
-        record = layout.NPC_DEAL_TABLE + layout.NPC_DEAL_RECORD_SIZE * index
+        record = where(rom).npc_deal_table + layout.NPC_DEAL_RECORD_SIZE * index
         first, count = rom.gba_pointer(record), rom.u32(record + 4)
         tables.append([rom.u16(first + 2 * i) for i in range(count)])
     return {
         "shuffled": tables,
         "robot_events": [
-            rom.u16(layout.ROBOT_EVENTS + 2 * i)
+            rom.u16(where(rom).robot_events + 2 * i)
             for i in range(layout.ROBOT_EVENT_COUNT)
         ],
-        "robot_slots": list(rom.bytes_at(layout.ROBOT_SLOTS, layout.ROBOT_SLOT_COUNT)),
+        "robot_slots": list(
+            rom.bytes_at(where(rom).robot_slots, layout.ROBOT_SLOT_COUNT)
+        ),
     }
 
 
@@ -176,7 +179,7 @@ def read_trade_records(rom: Rom) -> list[Row]:
     are kept as found because their meaning has not been worked out."""
     rows = []
     for index in range(TRADE_RECORDS):
-        offset = TRADE_TABLE + 4 * index
+        offset = where(rom).trade_table + 4 * index
         rows.append(
             {
                 "index": index,
@@ -191,7 +194,7 @@ def read_trade_records(rom: Rom) -> list[Row]:
 
 def _floor_record(rom: Rom, map_id: int) -> tuple[int, int, int]:
     """(group, start point count, chest position count) of a floor map."""
-    base = layout.FLOOR_MAP_TABLE + layout.FLOOR_MAP_RECORD_SIZE * map_id
+    base = where(rom).floor_map_table + layout.FLOOR_MAP_RECORD_SIZE * map_id
     return rom.u8(base), rom.u8(base + 1), rom.u16(base + 2)
 
 
@@ -204,7 +207,7 @@ def chests_per_floor(rom: Rom, group: int, floors: int) -> list[int] | None:
     a check, so the bytes that follow in the ROM are returned here as the game reads them; the
     count is capped by the map's chest positions either way.
     """
-    pointer = layout.CHEST_COUNT_TABLE + 4 * group
+    pointer = where(rom).chest_count_table + 4 * group
     if not rom.is_gba_pointer(pointer):
         return None
     return list(rom.bytes_at(rom.gba_pointer(pointer), floors))
@@ -213,7 +216,7 @@ def chests_per_floor(rom: Rom, group: int, floors: int) -> list[int] | None:
 def read_dungeon(rom: Rom, index: int) -> Row:
     if not 0 <= index < layout.DUNGEON_COUNT:
         raise FormatError(f"dungeon {index} does not exist")
-    base = layout.DUNGEON_TABLE + layout.DUNGEON_RECORD_SIZE * index
+    base = where(rom).dungeon_table + layout.DUNGEON_RECORD_SIZE * index
     boss_count, first_boss = rom.u8(base), rom.u8(base + 1)
     normal_count, first_normal = rom.u8(base + 2), rom.u8(base + 3)
     floors = boss_count + normal_count
@@ -232,7 +235,7 @@ def read_dungeon(rom: Rom, index: int) -> Row:
         contents.append(
             [decode_content(rom, rom.u32(first + 4 * slot)) for slot in range(slots)]
         )
-    wipe = layout.WIPEOUT_TABLE + layout.WIPEOUT_RECORD_SIZE * index
+    wipe = where(rom).wipeout_table + layout.WIPEOUT_RECORD_SIZE * index
     return {
         "index": index,
         "label": DUNGEON_LABELS[index],
@@ -262,7 +265,7 @@ def read_alternates(rom: Rom) -> Row:
     return {
         "map": layout.ALTERNATE_MAP,
         "replaced_by_one_of": list(
-            rom.bytes_at(layout.ALTERNATE_TABLE, layout.ALTERNATE_COUNT)
+            rom.bytes_at(where(rom).alternate_table, layout.ALTERNATE_COUNT)
         ),
     }
 

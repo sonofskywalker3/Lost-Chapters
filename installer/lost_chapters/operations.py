@@ -10,12 +10,20 @@ import logging
 import shutil
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from . import VERSION, words
-from .building import Cancelled, Resources, Tell, build, loader_files, work_folder
+from .building import (
+    Cancelled,
+    Resources,
+    Tell,
+    build,
+    loader_files,
+    release_for,
+    work_folder,
+)
 from .changes import Change
 from .console import switched_off
 from .gamefiles import OWN, GameFolder, InstallError
@@ -31,19 +39,20 @@ from .packs import (
     STEAM,
     SWITCH,
     Pack,
+    Release,
 )
 from .playerlog import on_wine
-from .preflight import check_allowed, check_loader, check_place, check_roms
+from .preflight import check_allowed, check_loader, check_place
 from .saves import back_up_saves
 from .state import (
     LOADER,
     MOD_SAVES_PART,
     RESCUE,
+    PackState,
     build_id,
     elsewhere,
     has_mod_saves,
     installed,
-    languages_for,
     magicite_name,
 )
 
@@ -86,14 +95,15 @@ class Outcome:
 
 
 def pack_note(
-    res: Resources, game: GameFolder, pack: Pack, languages: tuple[str, ...]
+    res: Resources, game: GameFolder, pack: Pack, release: Release
 ) -> dict[str, Any]:
     """What a build was made of. The same again means that the mod folder need not be built again."""
     return {
         "title": pack.title,
         "version": pack.version,
         "commit": build_id(res),
-        "languages": sorted(languages),
+        "rom": release.key,
+        "languages": sorted(release.languages),
         "game": {"copy": game.copy, "build": game.build, "hashes": list(game.hashes)},
     }
 
@@ -102,13 +112,13 @@ def needs_build(
     res: Resources,
     game: GameFolder,
     pack: Pack,
-    languages: tuple[str, ...],
+    release: Release | None,
     tick: Callable[[], None] = never,
 ) -> bool:
     record = game.record(pack.key)
-    if record is None:
+    if record is None or release is None:
         return True
-    note = pack_note(res, game, pack, languages)
+    note = pack_note(res, game, pack, release)
     if any(record.get(k) != v for k, v in note.items()):
         return True
     folder = magicite_name(game, pack.mod_folder)
@@ -117,34 +127,54 @@ def needs_build(
     return any(n.startswith(f"{folder}/") for n in broken)
 
 
+def installed_release(here: PackState | None) -> Release | None:
+    """The release an installed pack was built from."""
+    return (
+        next((r for r in here.pack.roms if r.key == here.rom), None) if here else None
+    )
+
+
+def release_to_install(
+    res: Resources, pack: Pack, here: PackState | None, language: str
+) -> Release:
+    """The release of the ROM the player chose; with none chosen, the one that is installed, when it holds
+    ``language``. Anything else is refused, with what to choose."""
+    there = installed_release(here)
+    if res.rom is None and there and language in there.languages:
+        return there
+    return release_for(res.rom, pack, language)
+
+
 def install(
     res: Resources,
     game: GameFolder,
     pack: Pack,
-    languages: tuple[str, ...],
+    language: str,
     mod_saves: bool,
     accept_untested: bool = False,
     run: Run | None = None,
 ) -> Outcome:
-    """Installs, updates or repairs ``pack``: the loader, the saves plugin, the mod's folder, its plugin."""
+    """Installs, updates or repairs ``pack``: the loader, the saves plugin, the mod's folder, its plugin.
+    ``language``: the one the player plays in, which the ROM must hold."""
     run = run or Run()
-    languages = languages_for(game, pack, languages)
-    log.info("install %s %s, languages: %s", pack.key, pack.version, languages or "en")
+    log.info("install %s %s, played in: %s", pack.key, pack.version, language)
     check_allowed(game, pack, accept_untested)
     check_place(game)
     old = installed(game).get(pack.key)
     run.tell("Checking what is there", 0.0)
-    fresh = needs_build(res, game, pack, languages, run.cancelled)
-    if fresh:
-        check_roms(res, pack, languages)
+    release = release_to_install(res, pack, old, language)
+    log.info("ROM: %s, %s", release.title, "chosen" if res.rom else "as installed")
+    fresh = needs_build(res, game, pack, release, run.cancelled)
+    if fresh and res.rom is None:
+        raise InstallError(words.rom_missing(pack, language))
     files, dirs = loader_files(res.payload)
     check_loader(game, files)
     work = built = None
     try:
-        if fresh:
+        if fresh and res.rom is not None:
             work = work_folder(res, game)
             tell = share(run.tell, 0.0, BUILD_SHARE)
-            built = build(res, pack, game, languages, work, tell, run.cancelled)
+            built = build(res, pack, game, res.rom, work, tell, run.cancelled)
             now = GameFolder.open(game.root, res.copies)
             if now.hashes != game.hashes:
                 raise InstallError(words.GAME_CHANGED)
@@ -154,7 +184,7 @@ def install(
         total = len(files) + (sum(1 for _ in built.rglob("*")) if built else 0)
         change = Change(game, ticker(run, "Preparing the files", total))
         with collecting(change):
-            put_pack(change, res, pack, languages, built)
+            put_pack(change, res, pack, release, language, built)
             change.put_part(
                 RESCUE,
                 {f"{PLUGINS}/{pack.rescue}": res.plugin(pack.rescue)},
@@ -170,7 +200,7 @@ def install(
             clean_up(work)
     set_up = game.path(LOADER_READY).is_file()
     text = words.installed(
-        pack, old.version if old else None, languages, built is None, set_up
+        pack, old.version if old else None, release, built is None, set_up
     )
     if console_off:
         text += f"\n\n{words.CONSOLE_OFF}"
@@ -196,7 +226,8 @@ def put_pack(
     change: Change,
     res: Resources,
     pack: Pack,
-    languages: tuple[str, ...],
+    release: Release,
+    language: str,
     built: Path | None,
 ) -> None:
     game = change.game
@@ -208,7 +239,7 @@ def put_pack(
     change.put_part(
         pack.key,
         {f"{PLUGINS}/{pack.plugin}": res.plugin(pack.plugin)},
-        pack_note(res, game, pack, languages),
+        {**pack_note(res, game, pack, release), "language": language},
         folder=(magicite_name(game, pack.mod_folder), built),
         restore=False,  # a copy put there by hand is kept aside, not put back
     )
@@ -342,23 +373,26 @@ def repair(
         return repair_shared(res, game, run)
     before = check(game, run)
     outdated = [
-        s.pack.title
+        s.pack.key
         for s in here.values()
-        if needs_build(res, game, s.pack, s.languages, run.cancelled)
+        if needs_build(res, game, s.pack, installed_release(s), run.cancelled)
     ]
     if not before and not outdated:
         return Outcome(words.ALL_GOOD)
+    titles = [PACKS[k].title for k in outdated]
     kept: list[Path] = []
     console_off = False
     for state in here.values():
         saves = game.record(MOD_SAVES_PART) is not None
+        # a ROM chosen for something else does not come into it when none is needed
+        source = res if state.pack.key in outdated else replace(res, rom=None)
         done = install(
-            res, game, state.pack, state.languages, saves, accept_untested, run
+            source, game, state.pack, state.language, saves, accept_untested, run
         )
         kept += done.kept
         console_off |= done.console_off
     return Outcome(
-        words.repaired(before, outdated, console_off), kept, console_off=console_off
+        words.repaired(before, titles, console_off), kept, console_off=console_off
     )
 
 

@@ -5,14 +5,12 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
-from . import PROGRAM, VERSION, packs, words
-from .packs import EUROPE, GAMES, JAPAN, PACKS, USA, Pack, RomNeed
+from . import PROGRAM, VERSION, words
+from .packs import GAMES, LANGUAGES, PACKS, Pack
 
 WRAP = 610  # at 96 dots per inch
-NOTE_INDENT = 90
 PLAIN_DPI = 96
 SCREEN_EDGE = 130  # the title bar and the task bar
-ROMS = (USA, EUROPE, JAPAN)
 GOOD, BAD, QUIET = "#1a7f37", "#b42318", "#5f6368"
 APART, NORMAL = "apart", "normal"
 
@@ -34,7 +32,10 @@ class Layout:
     def remove(self, pack: Pack) -> None:
         raise NotImplementedError
 
-    def choose_rom(self, need: RomNeed) -> None:
+    def language_picked(self) -> None:
+        raise NotImplementedError
+
+    def choose_rom(self) -> None:
         raise NotImplementedError
 
     def install(self) -> None:
@@ -61,11 +62,8 @@ class Layout:
         self.packs = {k: tk.BooleanVar(value=len(PACKS) == 1) for k in PACKS}
         self.pack_notes = {k: tk.StringVar() for k in PACKS}
         self.pack_buttons: dict[str, ttk.Button] = {}
-        self.language_names = {
-            c: n for p in PACKS.values() for c, (n, _) in p.languages.items()
-        }
-        self.languages = {c: tk.BooleanVar() for c in self.language_names}
-        self.roms = {n.key: tk.StringVar() for n in ROMS}
+        self.language = tk.StringVar()  # a code, "" until the player chose
+        self.rom = tk.StringVar()
 
     def _build(self) -> None:
         self.root.title(f"{PROGRAM} {VERSION}")
@@ -83,8 +81,7 @@ class Layout:
         self.inputs: list[ttk.Widget] = []
         self._build_game(self._step(frame, "1. Your game"))
         self._build_packs(self._step(frame, "2. What to install"))
-        roms = "3. Your ROMs" if packs.OTHER_LANGUAGES_OFFERED else "3. Your ROM"
-        self._build_roms(self._step(frame, roms))
+        self._build_rom(self._step(frame, "3. Your language and your ROM"))
         self._build_saves(self._step(frame, "4. Your saves"))
         self._build_actions(self.actions)
 
@@ -162,23 +159,6 @@ class Layout:
             for key, pack in PACKS.items():
                 if pack.game is game:
                     self._build_pack(box, key, pack)
-        if packs.OTHER_LANGUAGES_OFFERED:
-            self._build_languages(box)
-
-    def _build_languages(self, box: ttk.LabelFrame) -> None:
-        ttk.Label(box, text="Languages of the mod's text").pack(anchor="w", pady=(6, 0))
-        row = ttk.Frame(box)
-        row.pack(anchor="w")
-        always = ttk.Checkbutton(row, text="English (always)")
-        always.state(["selected", "disabled", "!alternate"])
-        always.pack(side="left")
-        for code, name in self.language_names.items():
-            tick = ttk.Checkbutton(
-                row, text=name, variable=self.languages[code], command=self.refresh
-            )
-            tick.pack(side="left", padx=(12, 0))
-            self.inputs.append(tick)
-        self._text(box, words.LANGUAGES)
 
     def _build_pack(self, box: ttk.LabelFrame, key: str, pack: Pack) -> None:
         text = f"{pack.title} {pack.version} {pack.stage}: {pack.about}"
@@ -196,26 +176,32 @@ class Layout:
         self.pack_buttons[key] = out
         self.inputs += [tick, out]
 
-    def _build_roms(self, box: ttk.LabelFrame) -> None:
-        self.rom_notes: dict[str, ttk.Label] = {}
-        self.rom_rows: dict[str, tuple[ttk.Widget, ...]] = {}
-        box.columnconfigure(1, weight=1)
-        for line, need in enumerate(ROMS):
-            label = ttk.Label(box, text=need.label)
-            label.grid(row=line * 2, column=0, sticky="w")
-            entry = ttk.Entry(box, textvariable=self.roms[need.key], state="readonly")
-            entry.grid(row=line * 2, column=1, sticky="ew", padx=8)
-            button = ttk.Button(
-                box, text="Choose...", command=lambda n=need: self.choose_rom(n)
+    def _build_rom(self, box: ttk.LabelFrame) -> None:
+        ttk.Label(box, text=words.LANGUAGE_QUESTION).pack(anchor="w")
+        row = ttk.Frame(box)
+        row.pack(anchor="w")
+        for code, name in LANGUAGES.items():
+            choice = ttk.Radiobutton(
+                row,
+                text=name,
+                value=code,
+                variable=self.language,
+                command=self.language_picked,
             )
-            button.grid(row=line * 2, column=2)
-            note = ttk.Label(
-                box, wraplength=self.wrap - self.dots(NOTE_INDENT), justify="left"
-            )
-            note.grid(row=line * 2 + 1, column=1, columnspan=2, sticky="w", padx=6)
-            self.rom_notes[need.key] = note
-            self.rom_rows[need.key] = (label, entry, button, note)
-            self.inputs.append(button)
+            choice.pack(side="left", padx=(0, 12))
+            self.inputs.append(choice)
+        self._text(box, words.LANGUAGE_WHY)
+        row = ttk.Frame(box)
+        row.pack(fill="x", pady=(6, 0))
+        row.columnconfigure(1, weight=1)
+        ttk.Label(row, text="Your ROM").grid(row=0, column=0, sticky="w")
+        entry = ttk.Entry(row, textvariable=self.rom, state="readonly")
+        entry.grid(row=0, column=1, sticky="ew", padx=8)
+        button = ttk.Button(row, text="Choose...", command=self.choose_rom)
+        button.grid(row=0, column=2)
+        self.inputs.append(button)
+        self.rom_note = ttk.Label(box, wraplength=self.wrap, justify="left")
+        self.rom_note.pack(anchor="w")
 
     def _build_saves(self, box: ttk.LabelFrame) -> None:
         self.saves_there = self._text(box, words.SAVES_THERE)

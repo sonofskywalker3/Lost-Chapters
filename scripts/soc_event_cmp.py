@@ -56,6 +56,7 @@ from soc_event_kinds import (
 )
 from soc_event_loops import block as _block
 from soc_event_loops import compared_loops
+from soc_event_prompts import built_prompts, difference, original_prompts
 from soc_modwriter import mod_files
 
 log = logging.getLogger("soc_event_cmp")
@@ -212,6 +213,7 @@ class Result:
     # repeat loops whose passes differ: (body offset, count, original's run, built run)
     passes: list[tuple[int, int, int, int]] = field(default_factory=list)
     unchecked: int = 0  # repeat loops of pacing only, not compared
+    prompt: str = ""  # a yes/no prompt asked in another mode
 
     def content(self) -> dict[str, int]:
         return {k: n for k, n in self.left_out.items() if group_of(k) not in PACING}
@@ -284,6 +286,10 @@ def run(mod: Path, gba_dir: Path) -> list[Result]:
             (n, [kind_of(c) for c in body]) for n, body in loops(event["commands"])
         ]
         r.passes, r.unchecked = loop_check(r.event, event, (scripts[n] for n in names))
+        r.prompt = difference(
+            original_prompts(reachable(event)),
+            built_prompts(scripts[n] for n in names),
+        )
         results.append(r)
     return results
 
@@ -300,9 +306,11 @@ def unmatched(mod: Path, gba_dir: Path) -> list[str]:
 
 
 def short_of(results: list[Result]) -> list[Result]:
-    """Families that leave out content or change a repeat loop's passes, other than those built as FF1 PR's
+    """Families that leave out content, change a repeat loop's passes or a prompt's mode, other than those built as FF1 PR's
     own flow (their reason says why)."""
-    return [r for r in results if (r.content() or r.passes) and not r.reason]
+    return [
+        r for r in results if (r.content() or r.passes or r.prompt) and not r.reason
+    ]
 
 
 def report(results: list[Result]) -> list[str]:
@@ -357,13 +365,14 @@ def report(results: list[Result]) -> list[str]:
     for r in results:
         if r.reason:
             lines.append(f"  {r.family}: own flow: {r.reason}")
-        elif r.left_out or r.passes:
+        elif r.left_out or r.passes or r.prompt:
             c = ", ".join(
                 [f"{k} {n}" for k, n in sorted(r.content().items())]
                 + [
                     f"loop {at:x} {have}/{want} passes"
                     for at, _, want, have in r.passes
                 ]
+                + [r.prompt] * bool(r.prompt)
             )
             p = ", ".join(f"{k} {n}" for k, n in sorted(r.pacing().items()))
             lines.append(f"  {r.family}: {c or '-'} | {p or '-'}")

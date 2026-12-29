@@ -12,6 +12,7 @@ public interface IGameTables
 {
     bool HasContent(int id);
     bool HasMap(int id);
+    bool HasCondition(int id);
 }
 
 /// <summary>A save file's three texts as the game keeps them (SaveSlotData's userData, mapData, dataStorage).</summary>
@@ -24,9 +25,10 @@ public sealed record Rescued(SaveTexts Texts, int MovedFrom, IReadOnlyCollection
 
 /// <summary>
 /// A save that names a mod's maps, items or gear cannot be loaded by a game without the mod: it stays at "Now
-/// Loading". Here such a save is changed, in memory, into one the game can load:
-/// a party on a map the game has no row for stands outside that dungeon on the world map, and items and gear the
-/// game has no row for are gone from the bag, the storehouse and the party's hands. Nothing else is changed, and a save
+/// Loading", and one condition the game has no row for stops the whole list of saves from opening. Here such
+/// a save is changed, in memory, into one the game can load: a party on a map the game has
+/// no row for stands outside that dungeon on the world map; items and gear it has no row for are gone from the bag,
+/// the storehouse and the party's hands, and such conditions from the characters. Nothing else is changed, and a save
 /// that names nothing unknown is not touched. The mod's progress (its flags and variables) stays in the save, so it is
 /// still there when the mod is put back.
 /// </summary>
@@ -38,6 +40,7 @@ public sealed record Rescued(SaveTexts Texts, int MovedFrom, IReadOnlyCollection
 public static class SaveEdit
 {
     private const string Target = "target", ContentId = "contentId", Count = "count", MapId = "mapId", Id = "id";
+    private const string Vehicles = "ownedTransportationList";
     private const string WorldArea = "MSG_MAP_NAME_01";
     private const int FlagBits = 32, DirectionDown = 4, Nowhere = -1;
     private const int NoBattleSteps = 1_000_000, UsualSteps = 100, FirstModMap = 900;
@@ -67,7 +70,8 @@ public static class SaveEdit
         {
             PutOutside(user, map, storage);
         }
-        bool mended = (!game.HasMap(FirstModMap) && LetMonstersCome(map)) | BringVehiclesBack(user, game) | DropOldWaysBack(map, game);
+        bool mended = (!game.HasMap(FirstModMap) && LetMonstersCome(map)) | BringVehiclesBack(user, game) | DropOldWaysBack(map, game)
+            | RemoveConditions(user, game);
         if (!moved && !mended && removed.Count == 0)
         {
             return null;
@@ -133,6 +137,26 @@ public static class SaveEdit
         }
     }
 
+    /// <summary>A condition worn with a mod's ring is saved with the character, beside the ring.</summary>
+    private static bool RemoveConditions(JsonObject user, IGameTables game) =>
+        EditList(user, "ownedCharacterList", member =>
+        {
+            const string parameter = "parameter", conditions = "currentConditionList";
+            if (Str(member, parameter) is not { Length: > 0 } text)
+            {
+                return false;
+            }
+            JsonObject now = Object(text);
+            string before = Str(now, conditions);
+            Filter(now, conditions, id => game.HasCondition(Int(id)));
+            if (Str(now, conditions) == before)
+            {
+                return false;
+            }
+            member[parameter] = Text(now);
+            return true;
+        });
+
     /// <summary>The bag's count of a content; one that is not there is put in.</summary>
     private static int CountInBag(JsonObject user, int content)
     {
@@ -191,12 +215,12 @@ public static class SaveEdit
 
     /// <summary>The ship's entry as the game writes it for a party that saves at sea: on the world, no cell.</summary>
     private static void PartyAboardShip(JsonObject user) =>
-        EditVehicles(user, vehicle => Int(vehicle, Id) == WorldDoors.Ship && Put(vehicle, WorldDoors.World, Place(NoPlace, NoPlace, 0)));
+        EditList(user, Vehicles, vehicle => Int(vehicle, Id) == WorldDoors.Ship && Put(vehicle, WorldDoors.World, Place(NoPlace, NoPlace, 0)));
 
     /// <summary>A vehicle left on a map the game has no row for: the ship waits on the sea at the mod's door there, any
     /// other is nowhere, which is how the game keeps one the party has not got.</summary>
     private static bool BringVehiclesBack(JsonObject user, IGameTables game) =>
-        EditVehicles(user, vehicle =>
+        EditList(user, Vehicles, vehicle =>
         {
             int at = Int(vehicle, MapId);
             if (at == Nowhere || game.HasMap(at))
@@ -215,24 +239,24 @@ public static class SaveEdit
         return true;
     }
 
-    private static bool EditVehicles(JsonObject user, Func<JsonObject, bool> edit)
+    /// <summary>Edits a list's entries in place; true when any was changed.</summary>
+    private static bool EditList(JsonObject user, string name, Func<JsonObject, bool> edit)
     {
-        const string name = "ownedTransportationList";
-        JsonObject vehicles = Object(Str(user, name));
-        JsonArray list = vehicles[Target]!.AsArray();
+        JsonObject owner = Object(Str(user, name));
+        JsonArray list = owner[Target]!.AsArray();
         bool any = false;
         for (int i = 0; i < list.Count; i++)
         {
-            JsonObject vehicle = Object(list[i]!.GetValue<string>());
-            if (edit(vehicle))
+            JsonObject entry = Object(list[i]!.GetValue<string>());
+            if (edit(entry))
             {
-                list[i] = Text(vehicle);
+                list[i] = Text(entry);
                 any = true;
             }
         }
         if (any)
         {
-            user[name] = Text(vehicles);
+            user[name] = Text(owner);
         }
         return any;
     }

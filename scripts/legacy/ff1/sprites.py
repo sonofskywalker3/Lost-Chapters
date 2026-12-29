@@ -31,6 +31,7 @@ from legacy.common.errors import FormatError
 from legacy.common.lz import LZ77_TYPE, lz77_decompress
 
 from . import layout
+from .regions import where
 
 BLOCK_ART = 1
 BLOCK_ARRANGEMENT = 2
@@ -66,7 +67,8 @@ class SpriteBlocks:
 
 def sprite_blocks(rom: Rom, monster_id: int) -> SpriteBlocks:
     base = (
-        layout.MONSTER_GRAPHICS_TABLE + layout.MONSTER_GRAPHICS_RECORD_SIZE * monster_id
+        where(rom).monster_graphics_table
+        + layout.MONSTER_GRAPHICS_RECORD_SIZE * monster_id
     )
     return SpriteBlocks(
         rom.gba_pointer(base), rom.gba_pointer(base + 4), rom.gba_pointer(base + 8)
