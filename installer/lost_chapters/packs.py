@@ -12,6 +12,7 @@ METADATA = PurePosixPath("il2cpp_data/Metadata/global-metadata.dat")
 BUNDLES = PurePosixPath("StreamingAssets/aa/StandaloneWindows64")
 ASSEMBLY = "GameAssembly.dll"
 MAGICITE_DIR = PurePosixPath("StreamingAssets/Magicite")
+BEPINEX = "BepInEx"
 PLUGINS = "BepInEx/plugins"
 PATCHERS = "BepInEx/patchers"
 # without this file the game starts as if nothing were there: written last, taken out first
@@ -79,6 +80,11 @@ JAPAN = RomNeed(
 )
 
 
+# The other languages need a second ROM on top of the USA one, so for now they are not offered: no word of them
+# in the window or in --help. The options still work, and a pack installed with some keeps them.
+OTHER_LANGUAGES_OFFERED = False
+
+
 @dataclass(frozen=True)
 class Pack:
     key: str
@@ -99,7 +105,7 @@ class Pack:
 SOUL_OF_CHAOS = Pack(
     key="soul-of-chaos",
     title="Soul of Chaos",
-    version="0.1.1",
+    version="0.1.2",
     stage="beta",
     game=FF1,
     about="the four bonus dungeons of Dawn of Souls, with their monsters, bosses and treasure",
@@ -158,6 +164,8 @@ LOADER_NEEDED = frozenset({*LOADER_MARKS, MAGICITE_DONOR})
 LOADER_PLUGINS = frozenset({"Magicite.dll", "Magicite.bundle", "Syldra.dll"})
 # the player's own settings are kept as they are
 LOADER_SETTINGS = frozenset({"doorstop_config.ini"})
+CONFIG = "BepInEx/config"
+BEPINEX_SETTINGS = f"{CONFIG}/BepInEx.cfg"
 MAGICITE_SETTINGS = "BepInEx/config/silvris.magicite.cfg"
 MAGICITE_DEFAULT = "%StreamingAssets%/Magicite"
 

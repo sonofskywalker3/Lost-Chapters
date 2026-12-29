@@ -5,7 +5,7 @@
 - The mark of a safe map, where Save and tents work (``SAFE``): after a floor's name
   ("B5 (Safe)"), and alone as the name of a dungeon's entrance ("Earthgift Shrine – Safe").
 - Lines a language's ROM lacks (``ROM_GAPS``): the European ROM's Italian table points dialogue
-  0x334 at its empty string, so the Italian
+  0x334 (a trickster's) at its empty string, so the Italian
   original shows an empty box; the mod fixes that bug with the Spanish line's sense.
 """
 

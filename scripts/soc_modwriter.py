@@ -107,6 +107,9 @@ class ModWriter:
         # gives the lines in the languages a Dawn of Souls ROM has (soc_languages_setup);
         # None: English in every language
         self.languages: Any = None
+        # the ids of a table's new rows that are not in the mod's own ranges (soc_ids.outside);
+        # None: any free id will do
+        self.outside: Callable[[str, list[int]], list[int]] | None = None
 
     def package(self, export: Path, group: str, group_res: str) -> dict[str, Any]:
         """The group's package.json as the build has it so far (the game's to start with)."""
@@ -123,6 +126,8 @@ class ModWriter:
         header, existing = read_rows(export / MASTER_DIR / f"{table}.csv")
         _, added = self.tables.setdefault(table, (header, []))
         used = {r[0] for r in existing} | {r[0] for r in added}
+        if self.outside and (stray := self.outside(table, [int(r[0]) for r in rows])):
+            raise ValueError(f"{table} ids outside the mod's ranges: {stray}")
         for r in rows:
             if r[0] in used:
                 raise ValueError(f"{table} id {r[0]} is already used")
@@ -219,9 +224,11 @@ class ModWriter:
     def _replace(self) -> None:
         """The finished folder takes ``final``'s place; the last build goes only once it has."""
         last = self.final.with_name(self.final.name + self.LAST_SUFFIX)
-        if last.exists():
-            shutil.rmtree(last)
-        if self.final.exists():
+        if (
+            self.final.exists()
+        ):  # else ``last`` is the only good build: a run was stopped in here
+            if last.exists():
+                shutil.rmtree(last)
             rename(self.final, last)
         try:
             rename(self.staging, self.final)

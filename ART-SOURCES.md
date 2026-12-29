@@ -4,9 +4,9 @@ Where every piece of new or changed art in Lost Chapters comes from.
 
 **No game art is in this repo or in the download.** The pictures are made on your computer, from your
 own copy of the game and your own ROM, when you install a pack. So the lists below link to the code
-that makes each kind of picture. All of that code was written with Claude Code (Anthropic) under my
-direction, so I count every change it makes to a picture as **changed by AI**. No picture was made by an
-image generator.
+that makes each kind of picture. I design and test this, and the code is written with Claude
+Code under my direction, so I count every change it makes to a picture as **changed by AI**. No picture is
+generated.
 
 I use AI only for art I need and can't make myself: I'm not an artist, and this is a free project with
 no income, so I can't pay one. If you'd like to replace anything here, see the end.
@@ -45,6 +45,7 @@ In the tables, "PR" is FINAL FANTASY Pixel Remaster and "DoS" is Final Fantasy I
 | --- | --- | --- |
 | [soc_backgrounds.py](scripts/soc_backgrounds.py), [battle_backgrounds.py](scripts/legacy/ff1/battle_backgrounds.py) | Eight battle backgrounds: a lava shrine, dark woods and six sunsets | PR's paintings, recoloured with the colours DoS gives the same scenes |
 | [soc_weaponlooks.py](scripts/soc_weaponlooks.py), [Hits.cs](plugins/SoulOfChaos/Hits.cs) | The small red slash when the Assassin Dagger hits | PR's own small pink slash, given three of the colours DoS has for that hit while the game runs; its shape and movement are PR's, and PR's own weapons keep the pink |
+| [soc_thumbnails.py](scripts/soc_thumbnails.py), [sprites.py](scripts/legacy/ff1/sprites.py) | The 67 new monsters' small square pictures in the bestiary's See Map | DoS's drawings with the shadow on the ground taken out, three times as large, cut to PR's square; nothing redrawn |
 
 [Backgrounds.cs](plugins/SoulOfChaos/Backgrounds.cs) and
 [BestiaryBackgrounds.cs](plugins/SoulOfChaos/BestiaryBackgrounds.cs) show those backgrounds in battle and in
@@ -62,10 +63,11 @@ The drawing is not changed here, only saved in the form PR uses or put in a new 
 
 | Made by | What it is | Taken from |
 | --- | --- | --- |
-| [soc_monsters.py](scripts/soc_monsters.py) | The 67 new monsters and bosses, with a blank shadow picture | DoS |
+| [soc_monsters.py](scripts/soc_monsters.py), [sprites.py](scripts/legacy/ff1/sprites.py) | The 67 new monsters and bosses, with a blank shadow picture | DoS |
 | [weapon_sprites.py](scripts/legacy/ff1/weapon_sprites.py), [soc_weaponlooks.py](scripts/soc_weaponlooks.py) | The battle pictures of the 24 new weapons, cut to what they show and set on PR's canvas | DoS |
 | [soc_fieldsprites.py](scripts/soc_fieldsprites.py), [field_sprites.py](scripts/legacy/ff1/field_sprites.py) | Characters and things PR doesn't have, such as children, beavers, wizards, spirits and robots | DoS |
 | [soc_tileanim.py](scripts/soc_tileanim.py), [tileanim.py](scripts/legacy/ff1/tileanim.py) | Moving tiles on the floors drawn from DoS, and the bubbles over Lifespring Grotto on the world map | DoS |
+| [soc_see_map.py](scripts/soc_see_map.py), [soc_recolour.py](scripts/soc_recolour.py) | The four dungeon entrances on the bestiary's See Map, the same as on the world map | PR's world map tiles, and DoS's bubbles over Lifespring Grotto |
 | [soc_newtiles.py](scripts/soc_newtiles.py), [soc_newlooks.py](scripts/soc_newlooks.py), [soc_layout.py](scripts/soc_layout.py), [soc_tilesets.py](scripts/soc_tilesets.py) | Every other floor, laid out as in DoS | PR's tiles |
 | [soc_stairs.py](scripts/soc_stairs.py) | Stairs | PR |
 | [soc_world.py](scripts/soc_world.py) | Hellfire Chasm's outdoor floors | PR's world map tiles |

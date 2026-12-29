@@ -18,6 +18,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import soc_ids
 from soc_build import MASTER_DIR, ModWriter, add_rows, add_text
 
 ABILITIES_FILE = "abilities.json"
@@ -120,22 +121,15 @@ def name_key(gba_id: int) -> str:
     return f"MSG_SOC_ABI_NAME_{gba_id:03d}"
 
 
-def _next_id(mod: ModWriter, table: str, existing: list[dict[str, str]]) -> int:
-    added = mod.tables.get(table, ([], []))[1]
-    return max([int(r["id"]) for r in existing] + [int(r[0]) for r in added]) + 1
-
-
 def add_all(game: Any, export: Path, mod: ModWriter) -> dict[int, str]:
     """A row for each GBA ability the PR lacks; returns GBA ability id -> new PR ability id
     (also kept in ``game.new_abilities`` so the monsters' AI uses them)."""
     import soc_monsters
 
     header, base_rows = _rows(export / MASTER_DIR / "ability.csv")
-    content_header, contents = _rows(export / MASTER_DIR / "content.csv")
+    content_header, _ = _rows(export / MASTER_DIR / "content.csv")
     by_id = {r["id"]: r for r in base_rows}
     attributes = element_attributes(game, by_id)
-    next_ability = _next_id(mod, "ability", base_rows)
-    next_content = _next_id(mod, "content", contents)
     rows, content_rows, text = [], [], {}
     fixed: dict[str, int] = {}  # ability id -> its fixed damage (Excalipur: 1)
     for spell in game.spells:
@@ -146,10 +140,11 @@ def add_all(game: Any, export: Path, mod: ModWriter) -> dict[int, str]:
             game.note(spell["name"], "no base ability to copy")
             continue
         base = by_id[soc_monsters.pr_ability(game, like) or ""]
+        new_id = soc_ids.own("ability", spell["id"], soc_ids.ABILITY)
         row = ability_row(
             base,
             spell,
-            next_ability,
+            new_id,
             art(game, spell, by_id),
             attributes.get(tuple(spell["element"])),
         )
@@ -159,19 +154,17 @@ def add_all(game: Any, export: Path, mod: ModWriter) -> dict[int, str]:
         )
         content = dict.fromkeys(content_header, "None")
         content.update(
-            id=str(next_content),
+            id=str(new_id),  # an ability and its content row have the same number
             mes_id_name=name_key(spell["id"]),
             icon_id="0",
             type_id=ABILITY_CONTENT_TYPE,
-            type_value=str(next_ability),
+            type_value=str(new_id),
         )
         content_rows.append([content[h] for h in content_header])
         text[name_key(spell["id"])] = spell["name"]
-        game.new_abilities[spell["id"]] = str(next_ability)
+        game.new_abilities[spell["id"]] = str(new_id)
         if spell["type"] == FIXED_DAMAGE:
-            fixed[str(next_ability)] = int(spell["power"])
-        next_ability += 1
-        next_content += 1
+            fixed[str(new_id)] = int(spell["power"])
     # base monster skills whose PR row hits less often than Dawn of Souls' (Orthros' Ink: 72
     # against the PR's 24): a copy with the GBA's accuracy for the Soul of Chaos monsters, the
     # base game keeping its own row
@@ -183,22 +176,21 @@ def add_all(game: Any, export: Path, mod: ModWriter) -> dict[int, str]:
         if base is None or base[HIT_RATE] == str(spell["accuracy"]):
             continue
         row = dict(base)
-        row["id"] = row["sort_id"] = str(next_ability)
+        new_id = soc_ids.own("ability", spell["id"], soc_ids.ABILITY)
+        row["id"] = row["sort_id"] = str(new_id)
         row[HIT_RATE] = str(spell["accuracy"])
         rows.append([row[h] for h in header])
         content = dict.fromkeys(content_header, "None")
         content.update(
-            id=str(next_content),
+            id=str(new_id),  # an ability and its content row have the same number
             mes_id_name=name_key(spell["id"]),
             icon_id="0",
             type_id=ABILITY_CONTENT_TYPE,
-            type_value=str(next_ability),
+            type_value=str(new_id),
         )
         content_rows.append([content[h] for h in content_header])
         text[name_key(spell["id"])] = spell["name"]
-        game.new_abilities[spell["id"]] = str(next_ability)
-        next_ability += 1
-        next_content += 1
+        game.new_abilities[spell["id"]] = str(new_id)
     add_rows(mod, export, "ability", rows)
     add_rows(mod, export, "content", content_rows)
     # Dawn of Souls' fixed damage (type 23: the power, no modifiers, never a miss; Excalipur 1),

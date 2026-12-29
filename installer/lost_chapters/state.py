@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import words
+from . import packs, words
 from .building import Resources
 from .changes import JOURNAL, recover
 from .gamefiles import GameFolder, InstallError, hash_or_none
@@ -51,6 +51,18 @@ def installed(game: GameFolder) -> dict[str, PackState]:
         if record := game.record(key):
             out[key] = PackState(pack, record["version"], tuple(record["languages"]))
     return out
+
+
+def languages_for(
+    game: GameFolder, pack: Pack, wanted: tuple[str, ...]
+) -> tuple[str, ...]:
+    """The languages to build ``pack`` in. While the player is not asked for them, those of what is installed
+    stay: an update must not take a player's language away without a word."""
+    if packs.OTHER_LANGUAGES_OFFERED:
+        return wanted
+    here = installed(game).get(pack.key)
+    keep = {*wanted, *(here.languages if here else ())}
+    return tuple(c for c in pack.languages if c in keep)
 
 
 def plugin_names(game: GameFolder) -> list[str]:

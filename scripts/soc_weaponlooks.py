@@ -18,15 +18,13 @@ import json
 from pathlib import Path
 from typing import Any
 
+import soc_ids
 import soc_inputs
 from PIL import Image
 from soc_modwriter import MASTER_DIR, ModWriter, read_rows
 
 TABLE = "battle_equipment_asset"
 PICTURE_COLUMN, HIT_COLUMN = "battle_equipment_asset_id", "battle_effect_asset_id"
-ASSET_BASE = (
-    100  # battle_equipment_asset id = this + the GBA weapon id (the game's end at 73)
-)
 GROUP = "wp_ff1_n{:02d}_c00"
 RES = "Assets/GameAssets/Serial/Res/Battle/BattleWeapon"
 PICTURES = 4
@@ -49,6 +47,8 @@ HELD_AS = {
     "Viking Axe": "Battle Axe",
     "Sage's Staff": "Staff",
 }
+EFFECT_TABLE = "battle_effect_asset"
+RED_HIT = str(soc_ids.first(EFFECT_TABLE))
 # hits only new weapons have -> battle_effect_asset, by the ROM's shape and colours (0x081BEC80)
 NEW_HITS = {
     0x23: "101",  # Ultima Weapon: the Mythril Sword's own colours
@@ -59,17 +59,16 @@ NEW_HITS = {
     0x28: "107",  # Braveheart: the broadswords' shape in lemon yellow
     0x29: "106",  # Deathbringer: the broadswords' shape in grey
     0x2A: "100",  # Enhancer: the rapiers' shape in yellow
-    0x2B: "300",  # Assassin Dagger: the Coral Sword's small one, in red (RECOLOURED)
+    0x2B: RED_HIT,  # Assassin Dagger: the Coral Sword's small one, in red (RECOLOURED)
     0x2C: "100",  # Orichalcum: small and yellow
 }
 # new battle_effect_asset row -> the row it copies, and the colours the copy's materials take. FF1 PR draws a
 # slash as a grey picture between two colours: like its own ones, the edge has the first of the ROM's five
 # colours for that hit (0x081BEC80: ff0800 ff5a00 ffac41 ffcd94 ffffff) and the middle the fourth; the
 # grains around it the second.
-EFFECT_TABLE = "battle_effect_asset"
 FILE = "hits.json"
 RECOLOURED: dict[str, tuple[str, dict[str, dict[str, tuple[int, int, int]]]]] = {
-    "300": (
+    RED_HIT: (
         "97",
         {
             "EF_FF1_HitSlashSPurple00": {
@@ -129,7 +128,7 @@ class WeaponLooks:
                 strict=True,
             )
         )
-        group, asset_id = GROUP.format(new["id"]), str(ASSET_BASE + new["id"])
+        group, asset_id = GROUP.format(new["id"]), str(soc_ids.own(TABLE, new["id"]))
         folder = f"{RES}/{group.upper()}"
         for n in range(PICTURES):
             source = self.gba_dir / "sprites" / "weapons" / f"{new['id']:02d}_{n}.png"

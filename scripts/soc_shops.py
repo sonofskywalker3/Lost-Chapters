@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import soc_content
+import soc_ids
 from soc_build import MASTER_DIR, ModWriter, add_rows
 
 SHOP_COMMAND = "unknown_a9"
@@ -177,8 +178,8 @@ def load(export: Path, gba_dir: Path, contents: soc_content.Contents) -> Shops:
         contents,
         spell_content,
         names,
-        max(int(g["id"]) for g in groups) + 1,
-        max(int(p["id"]) for p in products) + 1,
+        soc_ids.first("product_group", "shop"),
+        soc_ids.first("product"),
         spell_kind=spell_kind,
     )
 

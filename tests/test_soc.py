@@ -725,21 +725,30 @@ def test_a_finished_build_that_cannot_take_its_place_leaves_the_last_one(
     (out / "old").mkdir(parents=True)
     mod = soc_build.ModWriter(out)
     mod.put("g", "a", ".txt", "x", "a")
-    rename, held = Path.rename, [soc_modwriter.RENAME_TRIES]
+    rename, waits = Path.rename, []
+    # how often another program still has the folder open
+    held = soc_modwriter.RENAME_TRIES
 
     def refused(self: Path, target: Path) -> Path:
-        if self == mod.staging and held[0]:
-            held[0] -= 1
+        if self == mod.staging and len(waits) < held:
             raise PermissionError(self)
         return rename(self, target)
 
     monkeypatch.setattr(Path, "rename", refused)
-    monkeypatch.setattr(soc_modwriter.time, "sleep", lambda _: None)
+    monkeypatch.setattr(soc_modwriter.time, "sleep", waits.append)
     with pytest.raises(PermissionError):
         mod.finish()
     assert [p.name for p in out.iterdir()] == ["old"]
-    held[0] = 3  # looked into for a moment only
+    # a run that was stopped with the last build still set aside: it is not lost either
+    out.rename(out.with_name(out.name + mod.LAST_SUFFIX))
+    waits.clear()
+    with pytest.raises(PermissionError):
+        mod._replace()
+    assert [p.name for p in out.iterdir()] == ["old"]
+    waits.clear()
+    held = 2  # a virus scanner that lets go in time: waited for
     mod.finish()
+    assert waits == [soc_modwriter.RENAME_PAUSE] * 2
     assert sorted(p.name for p in tmp_path.iterdir()) == ["mod"]
     assert sorted(p.name for p in out.iterdir()) == ["files.json", "g"]
 
@@ -868,6 +877,63 @@ def test_world_doors_compare_reports_a_wrong_picture_and_a_stray_cell() -> None:
         gba, sheet, doors, base, built_with(BottomLayer=[5, 5, 5, 5]), 4, {0}
     )
     assert len(solid) == 1 and "see-through" in solid[0]
+
+
+def _world_map(ground: list[int], tiles: list[dict[str, Any]]) -> dict[str, Any]:
+    tileset = {"firstgid": 1, "image": "W.png", "name": "W", "tiles": tiles}
+    layers = [
+        {"name": "BottomLayer", "data": [5, 5, 5, 5]},
+        {"name": "GroundLayer", "data": ground},
+    ]
+    return {"width": 2, "layers": [{"layers": layers}], "tilesets": [tileset]}
+
+
+def test_the_bestiarys_copies_of_the_world_get_the_doors(tmp_path: Path) -> None:
+    import soc_recolour
+    import soc_see_map as see
+    import soc_world_doors_cmp as cmp
+    from PIL import Image
+
+    export, built = tmp_path / "export", tmp_path / "built"
+    base = export / see.GROUP / soc_recolour.MAP_RES / see.GROUP_DIR
+    # a copy differs from the world off the doors (cell 0), and that stays its own
+    for name in see.MAPS:
+        (base / name).mkdir(parents=True)
+        plain = json.dumps(_world_map([1, 0, 0, 0], [{"id": 8}]))
+        (base / name / "tilemap.json").write_text(plain, encoding="utf-8")
+    (base / "package.json").write_text('{"texture": []}', encoding="utf-8")
+    # the built world: a door in a tile that moves and one in a pasted tile, on the mod's own atlas
+    moving = [{"id": 8, "animation": []}, {"id": 40, "animation": [{"tileid": 40}]}]
+    world = _world_map([2, 9, 0, 41], moving)
+    world["tilesets"][0] |= {"image": "W_soc.png", "name": "W_soc"}
+    doors = [(1, 0), (1, 1)]
+    mod = soc_build.ModWriter(built)
+    soc_recolour.MADE["W_soc"] = Image.new("RGBA", (1, 1))
+    try:
+        see.add_doors(export, mod, world, doors)
+    finally:
+        del soc_recolour.MADE["W_soc"]
+    mod.finish()
+
+    out = built / see.GROUP / soc_recolour.MAP_RES / see.GROUP_DIR
+    assert (out / "W_soc.png").is_file()
+    package = json.loads((out / "package.json").read_text(encoding="utf-8"))
+    assert package["texture"] == [{"name": "W_soc", "asset": "W_soc"}]
+    for name in see.MAPS:
+        got = json.loads((out / name / "tilemap.json").read_text(encoding="utf-8"))
+        assert cmp.flat_layers(got["layers"])["GroundLayer"] == [1, 9, 0, 41]
+        assert got["tilesets"][0]["image"] == "W_soc.png"
+        assert [t["id"] for t in got["tilesets"][0]["tiles"]] == [8, 40]
+        plain = json.loads((base / name / "tilemap.json").read_text(encoding="utf-8"))
+        assert cmp.compare_copy(name, plain, got, world, doors) == []
+        # as before there were any doors on it (atlas, two cells, a moving tile), then one fault each
+        assert len(cmp.compare_copy(name, plain, plain, world, doors)) == 4
+        touched, still, bare = (copy.deepcopy(got) for _ in range(3))
+        touched["layers"][0]["layers"][1]["data"][0] = 7
+        still["tilesets"][0]["tiles"][1]["animation"] = []
+        del bare["layers"][0]["layers"][1]
+        for wrong in (touched, still, bare):
+            assert cmp.compare_copy(name, plain, wrong, world, doors) != []
 
 
 def _gba_dungeon_dir(tmp: Path) -> Path:
@@ -1162,14 +1228,14 @@ def test_the_megalixir_is_the_elixir_for_the_whole_party() -> None:
     header = ["id", "sort_id", "renge_id", "menu_renge_id", "battle_renge_id", "sell"]
     item, content = eg.megalixir_rows(header, [["7", "7", "1", "1", "1", "1000"]], 2000)
     assert item == [
-        "8",
+        "20008",
         "8",
         "2",
         "2",
         "2",
         "2000",
     ]  # the GBA's sell price, not the Elixir's
-    assert content[0] == "9" and content[-2:] == ["1", "8"]
+    assert content[0] == "20008" and content[-2:] == ["1", "20008"]
 
 
 def test_the_chests_lines_are_the_roms(tmp_path: Path) -> None:
@@ -1185,6 +1251,12 @@ def test_the_chests_lines_are_the_roms(tmp_path: Path) -> None:
         "MSG_SOC_CHEST_FULL": "Bags full.",
         "MSG_SOC_CHEST_EMPTY": "Nothing.",
     }
+    lines[0xF2] = ""
+    path.write_text(
+        json.dumps({"dialogue": lines, "chest_gil": [" gil"]}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="0xF2"):
+        soc_floor.chest_text(tmp_path)
 
 
 def test_new_gear_takes_the_place_kept_for_it_in_the_games_gear_order() -> None:
@@ -1671,12 +1743,15 @@ def test_a_new_weapon_gets_its_own_picture_and_its_hit(tmp_path: Path) -> None:
     mod = ModWriter(tmp_path / "mod")
     row: dict[str, str] = {}
     looks.give(mod, weapon(41, "Dagger of the Same Shape", 600, 7), row)
-    assert row == {"battle_equipment_asset_id": "141", "battle_effect_asset_id": "117"}
+    assert row == {
+        "battle_equipment_asset_id": "20041",
+        "battle_effect_asset_id": "117",
+    }
     looks.give(mod, weapon(42, "Lightbringer", 700, 0x25), row)  # held as a Broadsword
     assert row["battle_effect_asset_id"] == soc_weaponlooks.NEW_HITS[0x25]
     assert looks.added == [
-        ["141", "wp_ff1_n41_c00", "2", "1", "31"],
-        ["142", "wp_ff1_n42_c00", "1", "2", "33"],
+        ["20041", "wp_ff1_n41_c00", "2", "1", "31"],
+        ["20042", "wp_ff1_n42_c00", "1", "2", "33"],
     ]
     looks.write(mod, tmp_path / "export")
     (hit,) = mod.tables["battle_effect_asset"][1]
@@ -1734,13 +1809,13 @@ def test_an_item_casting_a_spell_takes_the_abilitys_effect() -> None:
         },
         {},
         names,
-        set(),
         {},
         {"fira": fira},
     )
     spells = [{"name": f"s{i}"} for i in range(60)]
     spells[41] = {"name": "Fira"}
     fang = {
+        "id": 21,
         "name": "Red Fang",
         "field_effect": "cast_spell",
         "battle_spell": 41,
@@ -1752,6 +1827,7 @@ def test_an_item_casting_a_spell_takes_the_abilitys_effect() -> None:
     assert row["battle_function_group_id"] == "7" and row["id"] == "21"
     assert (row["system_id"], row["sell"]) == ("2", "100")
     apple = {
+        "id": 36,
         "name": "Golden Apple",
         "field_effect": "max_hp_up",
         "power": 10,
@@ -2096,9 +2172,9 @@ def test_an_inn_charges_its_price_rests_and_puts_the_party_outside() -> None:
     branches = [i for i, m in enumerate(body) if m["mnemonic"] == "Branch"]
     yes, paid = (body[i]["operands"]["iValues"][2] for i in branches)
     assert ops[yes] == "Nop" and ops[yes + 1] == "RemoveGil"
-    # paid (MapLocalVariable 1, as the PR's own inn tests it): the rest; else "not enough"
+    # paid (MapLocalVariable 1, as the PR's own inn tests it): the rest; else the refusal (NO_GIL)
     assert body[branches[1]]["operands"]["iValues"][1] == 1
-    # Dawn of Souls' Reject before "not enough", its Cashier before "good night"
+    # Dawn of Souls' Reject before the refusal, its Cashier before the good-night line
     refused, paying = body[branches[1] + 1], body[paid + 1]
     assert refused["operands"]["iValues"][0] == soc_inns.SE_REJECT
     assert body[branches[1] + 2]["operands"]["sValues"][0] == soc_inns.NO_GIL
@@ -2137,8 +2213,8 @@ def test_an_inn_charges_its_price_rests_and_puts_the_party_outside() -> None:
     pause = walked[names.index("FadeOut") - 1]
     assert pause["mnemonic"] == "Wait" and pause["operands"]["rValues"][0] == 0.63
     assert [r[2:4] for r in soc_inns.price_rows(300)] == [
-        ["108", "1000"],
-        ["207", "1000"],
+        [str(soc_inns.INN_PRICE_GROUP), "1000"],
+        [str(soc_inns.CHAPEL_PRICE_GROUP), "1000"],
     ]
 
 
@@ -2229,8 +2305,8 @@ def test_a_new_monster_is_listed_with_its_dungeons_doors_as_habitat() -> None:
         b.Entry(301, 19, ()),
     ]
     first = dict.fromkeys(b.rows([], {t: 0 for t in (
-        "picture_book", "picture_book_group", "habitat_point_group", "habitat_point")}), 1)  # fmt: skip
-    first["picture_book"] = 130
+        "picture_book", "picture_book_group", "habitat_point_group", "habitat_point", b.LISTED)}), 1)  # fmt: skip
+    first |= {"picture_book": 130, "picture_book_group": 20128, b.LISTED: 130}
     out = b.rows(entries, first)
     book = out["picture_book"]
     assert [(r["id"], r["monster_id"], r["battle_backgroud_id"]) for r in book] == [
@@ -2242,6 +2318,179 @@ def test_a_new_monster_is_listed_with_its_dungeons_doors_as_habitat() -> None:
     assert (group["point_max"], group["base_id"]) == ("2", points[0]["id"])
     assert [p["area_id"] for p in points] == ["900", "903"]
     assert out["habitat_point_group"][1]["point_max"] == "0"
+    # the row's id is the mod's own; the number it is listed under counts on from the game's
+    listed = [(r["id"], r["group"]) for r in out["picture_book_group"]]
+    assert listed == [("20128", "130"), ("20129", "131")]
+
+
+def _bestiary_tables(export: Path, **more: list[dict[str, str]]) -> None:
+    """Two of the game's monsters, 5 and 6, whose entries share the place group 4 (points 8 and 9)."""
+    import soc_bestiary
+
+    points = [
+        {"id": str(n), "area_id": str(n), "group_id": "4", "pos_x": "1", "pos_y": "2"}
+        for n in (8, 9)
+    ]
+    names = (
+        "picture_book",
+        "picture_book_group",
+        "habitat_point_group",
+        "habitat_point",
+    )
+    entry = soc_bestiary.Entry(1, 1, ())
+    new = soc_bestiary.rows([entry], dict.fromkeys((*names, soc_bestiary.LISTED), 1))
+    group = new["habitat_point_group"][0]
+    group |= {"id": "4", "group_id": "4", "point_max": "2", "base_id": "8"}
+    book = [
+        {**new["picture_book"][0], "id": f"{m}0", "monster_id": m}
+        | {"habitat_point_group_id": "4", "scenario_number": m}
+        for m in ("5", "6")
+    ]
+    tables = {
+        "habitat_point": points,
+        "habitat_point_group": [group],
+        "picture_book": book,
+        "picture_book_group": new["picture_book_group"],
+        **more,
+    }
+    folder = export / soc_build.MASTER_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, rows in tables.items():
+        with (folder / f"{name}.csv").open("w", encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(f, list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+
+def test_a_base_monsters_entry_gets_the_dungeons_it_is_met_in(tmp_path: Path) -> None:
+    import soc_bestiary as b
+    import soc_habitat_cmp as cmp
+
+    export, built = tmp_path / "export", tmp_path / "built"
+    _bestiary_tables(export)
+    names = ("picture_book", "habitat_point_group", "habitat_point")
+    game = {n: list(cmp.table(n, export).values()) for n in names}
+    mod = soc_build.ModWriter(built)
+    new = b.Entry(300, 17, ((901, 1, 1),))
+    b.add_all(export, mod, [new], {5: ((900, 58, 179),)})
+    mod.finish()
+    # its own places first, then the dungeon's; the entry it shared them with is as it was
+    assert cmp.listed(built, export) == {5: {8, 9, 900}, 6: {8, 9}, 300: {901}}
+    entry = cmp.table("picture_book", built)["50"]
+    assert (entry["habitat_point_group_id"], entry["scenario_number"]) == ("20000", "5")
+    with pytest.raises(ValueError, match="one bestiary entry"):
+        b.with_dungeons(game, {7: ((900, 58, 179),)}, 20, 30)
+
+
+def test_the_bestiarys_places_are_held_against_the_built_battles(
+    tmp_path: Path,
+) -> None:
+    import soc_habitat_cmp as cmp
+
+    slots = [f"monster{n}" for n in cmp.SLOTS]
+    sets = [f"monster_set{n}" for n in cmp.SETS]
+    export, built = tmp_path / "export", tmp_path / "built"
+    _bestiary_tables(
+        export,
+        monster_party=[
+            {"id": party, **dict.fromkeys(slots, "0"), "monster2": monster}
+            for party, monster in (
+                ("1", "5"),
+                ("2", "6"),
+                ("3", "77"),
+                ("4", "8"),
+                ("5", "10"),
+                ("6", "11"),
+                ("7", "12"),
+                ("8", "13"),
+            )
+        ],
+        monster_set=[{"id": "2", **dict.fromkeys(sets, "0"), "monster_set3": "1"}],
+        map=[
+            {"id": "50", "area_id": "900", "monster_set_id": "0"},
+            {"id": "51", "area_id": "900", "monster_set_id": "2"},
+        ],
+    )
+    built.mkdir()
+    (export / soc_build.MASTER_DIR / "map.csv").rename(tmp_path / "map.csv")
+    (built / soc_build.MASTER_DIR).mkdir(parents=True)
+    (tmp_path / "map.csv").rename(built / soc_build.MASTER_DIR / "map.csv")
+    script = built / "map_x" / "Map_x_1" / "sc_e.json"
+    script.parent.mkdir(parents=True)
+    fight = {"mnemonic": "Encount", "operands": {"iValues": [3], "sValues": ["", "d"]}}
+    script.write_text(json.dumps({"Mnemonics": [fight]}), encoding="utf-8")
+    visits = {
+        "floors_per_tier": 5,
+        "encounters": {
+            "deep": [[[2, 1]], [[4, 1]]],  # the second from floor 5 on
+            "sea": [[[5, 1]]],
+            "other": [[[6, 1]]],
+            "quiet": [[[8, 1]]],
+        },
+        "step_rates": {"51": [1, 2], "52": [1, 2], "54": [0, 0]},
+        "cells": {
+            "51": {"cells": ".a", "kinds": [{"table": "sea"}]},
+            "52": {"cells": "a.", "kinds": [{"table": None}]},
+            "54": {"cells": "aa", "kinds": [{"table": None}]},
+            "55": {"cells": "aa", "kinds": [{"table": None}]},
+        },
+        "draws": {"d": [[3, 1], [7, 1]]},
+        "dungeons": [
+            {
+                "entrance": 50,
+                "floors": 5,
+                "boss_floors": {"5": 0},
+                # 54 and 55 name a table, but no step on them starts a battle: 13 is met nowhere
+                "pool": [
+                    {"map": 51, "table": "deep"},
+                    {"map": 54, "table": "quiet"},
+                    {"map": 55, "table": "quiet"},
+                ],
+                "alternate_entries": [{"map": 52, "table": "other"}],
+                "maps": {"a": {"map": 51, "asset": "Map_x_1"}},
+            }
+        ],
+    }
+    (built / cmp.VISITS_FILE).write_text(json.dumps(visits), encoding="utf-8")
+    copies = {"copies": {"77": 9}}  # 77 is a copy of the game's 9
+    (built / cmp.COPIES_FILE).write_text(json.dumps(copies), encoding="utf-8")
+    # the map's own set, by depth (floor 5 is the boss's: 8 is never drawn), a script's battle, a
+    # cell's own table, the other way in, a script's draw
+    fought = cmp.met(built, export)
+    assert fought == {m: {900} for m in (5, 6, 9, 10, 11, 12)}
+    fought = {m: fought[m] for m in (5, 6, 9)}
+    # a place too few, one too many, no entry; the game's own area 1 is not the mod's to judge
+    shown = {5: {1}, 6: {1, 900, 901}}
+    assert len(cmp.compare(fought, shown, {900, 901})) == 3
+    assert cmp.compare(fought, {5: {1, 900}, 6: {900}, 9: {900}}, {900, 901}) == []
+
+
+def test_a_dungeon_is_a_place_see_map_can_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import soc_flags
+    import soc_places
+
+    folder = tmp_path / soc_build.MASTER_DIR
+    folder.mkdir(parents=True)
+    columns = "id,area_id,parent_area_id,pos_x,pos_y,icon_type,map_flag,display_flag"
+    (folder / "gps_point.csv").write_text(f"{columns}\n33,7,0,1,1,1,927,1\n", "utf-8")
+    mod = soc_build.ModWriter(tmp_path / "out")
+    places = [(1, 901, (0, 255))]
+    told = soc_places.add_all(tmp_path, mod, places)
+    # its door cell's middle on the picture 800 wide; the last column: none of the menu's places, or
+    # the achievement for having been everywhere would need it
+    flag = str(soc_flags.VISITED_FLAGS[1])
+    row = ["20000", "901", "0", "2", "798", "1", flag, "0"]
+    assert mod.tables["gps_point"][1] == [row]
+    # nothing the achievements for places and chests, or the play data, count
+    assert set(mod.tables) == {"gps_point"}
+    # the plugin lists it on the map on the field; switched off, it is not told and the row is the same
+    assert told == {"map_places": {"1": 20000}}
+    monkeypatch.setattr(soc_places, "LISTED_ON_THE_MAP", False)
+    off = soc_build.ModWriter(tmp_path / "off")
+    assert soc_places.add_all(tmp_path, off, places) == {}
+    assert off.tables["gps_point"][1] == [row]
 
 
 def test_an_ability_the_pr_lacks_becomes_a_row_with_the_gbas_power_and_art() -> None:
@@ -2375,7 +2624,7 @@ def test_a_boss_event_gives_its_lines_battles_flag_and_seal(tmp_path: Path) -> N
         {"op": "npc_update", "action": 2, "npc": 1},
         {"op": "npc_update", "action": 4, "npc": 1},
         {"op": "fade", "mode": 3, "timer": 3, "what": 65535, "amount": 32},
-        {"op": "load_text", "string": "Not bad at all!"},
+        {"op": "load_text", "string": "Nicely fought!"},
         {"op": "show_dialog"},
         {"op": "close_dialog", "wait_for_button": True},
         {"op": "battle", "battle": 14},
@@ -2499,7 +2748,7 @@ def test_an_npc_says_its_own_line_from_a_msgset_table() -> None:
     import soc_npcs
 
     commands = [
-        {"at": 0, "op": "load_text", "string": "I could tell you a thing or two..."},
+        {"at": 0, "op": "load_text", "string": "The kettle has been on for an hour..."},
         {"at": 8, "op": "unknown_97", "bytes": [255, 255]},
         {"at": 12, "op": "end"},
     ]
@@ -3009,15 +3258,15 @@ def test_a_task_is_done_once_every_slot_is_filled() -> None:
 
     commands = [
         {"at": 0, "op": soc_trial.TASK_DONE, "bytes": [255, 255], "targets": [16]},
-        {"at": 8, "op": "load_text", "string": "All in."},
+        {"at": 8, "op": "load_text", "string": "All twenty."},
         {"at": 12, "op": "end"},
-        {"at": 16, "op": "load_text", "string": "Not yet."},
+        {"at": 16, "op": "load_text", "string": "Two short."},
         {"at": 20, "op": "end"},
     ]
     tr = soc_npcs.translate(0x2341, commands, "sc_t")
     m = tr.scripts["sc_t"]["Mnemonics"]
     branches = [x for x in m if x["mnemonic"] == "Branch"]
-    # any slot's gone flag still 0: to "Not yet."
+    # any slot's gone flag still 0: to "Two short."
     assert [b["operands"]["iValues"][:2] for b in branches] == [
         [soc_trial.gone_flag(n), 0] for n in range(soc_trial.TASK_SLOTS)
     ]
@@ -3426,11 +3675,11 @@ def test_an_mp_item_restores_charges_in_proportion_to_the_ether() -> None:
         {"item": {"4": ether}, "weapon": {}, "armor": {}},
         {},
         {("1", "4"): "<IC_DRAG>Ether"},
-        set(),
         {"item": [{"name": "Ether", "power": 50}]},
         {},
     )
     turbo = {
+        "id": 5,
         "name": "Turbo Ether",
         "field_effect": "restore_mp",
         "power": 150,
@@ -4787,6 +5036,29 @@ def test_the_flag_check_finds_a_mod_bit_the_game_uses(tmp_path: Path) -> None:
     ]
 
 
+def test_each_chest_has_a_second_flag_of_its_own() -> None:
+    import soc_flags
+
+    once = soc_flags.OPENED_FLAGS
+    assert set(once) == set(soc_flags.CHEST_FLAGS)
+    bits = set(once.values())
+    assert len(bits) == len(once) and not bits & set(once)
+
+
+def test_a_dungeons_fixed_chests_are_the_ones_in_its_maps_tiles() -> None:
+    import soc_visits
+
+    def built(dungeon: int, spec: object = "map") -> SimpleNamespace:
+        return SimpleNamespace(dungeon=SimpleNamespace(index=dungeon), spec=spec)
+
+    def chest(flag: int, in_tiles: bool) -> soc_floor.Chest:
+        return soc_floor.Chest(1, 1, 2, 1, flag, in_tiles)
+
+    plan = SimpleNamespace(maps={1: built(0), 2: built(1), 3: built(0, None)})
+    chests = {1: [chest(300, True), chest(301, False)], 2: [chest(302, True)], 3: [chest(303, True)]}  # fmt: skip
+    assert soc_visits.boss_chests(plan, 0, chests) == [300]
+
+
 def test_the_migration_moves_the_old_layout_into_the_new() -> None:
     import soc_flags
 
@@ -4801,8 +5073,10 @@ def test_the_migration_moves_the_old_layout_into_the_new() -> None:
     chests = m["chest_moves"]
     # old chest flag 513 is new 521 (the 237th chest either way); highest moved first
     assert [513, 521] in chests and chests[0][0] > chests[-1][0]
-    old = (*range(300, 400), *range(256, 300), *range(408, 500), *range(513, 700))
+    old = (*range(300, 400), *range(256, 300), *range(408, 500), *range(513, 543))
     assert all(soc_flags.CHEST_FLAGS[old.index(o)] == n for o, n in chests)
+    # and no move reaches the bits that say a chest was ever opened
+    assert not {n for _, n in chests} & set(soc_flags.OPENED_FLAGS.values())
     assert m["shared"] == [901, 927]
     # old 513-520 were the game's own bits too: they cannot tell that Whisperwind was visited
     detect = soc_flags.migration([300, 521, 528, 529])["old_whisperwind_chests"]
@@ -4956,15 +5230,15 @@ def test_a_new_monsters_families_become_the_species_group_with_exactly_those_spe
 
     game = soc_monsters.Game([], [], {}, {}, [], {}, [])
     game.species_groups = {frozenset({6}): "5", frozenset({1, 4, 8}): "9"}
-    game.species_rows = 40
     assert (
         soc_monsters.species_group(game, ["giant"]) == "5"
     )  # the giants, not the Goblin's none
     assert soc_monsters.species_group(game, []) == soc_monsters.NO_SPECIES
     # a set the game has no group for gets one
-    assert soc_monsters.species_group(game, ["dragon", "giant"]) == "10"
-    assert game.new_species_rows == [["41", "10", "6"], ["42", "10", "7"]]
-    assert soc_monsters.species_group(game, ["giant", "dragon"]) == "10"  # made once
+    assert soc_monsters.species_group(game, ["dragon", "giant"]) == "20000"
+    rows = [["20000", "20000", "6"], ["20001", "20000", "7"]]
+    assert game.new_species_rows == rows
+    assert soc_monsters.species_group(game, ["giant", "dragon"]) == "20000"  # once
 
 
 def test_a_drop_chance_byte_is_one_percent_more_in_ff1_prs_terms() -> None:
@@ -6145,7 +6419,7 @@ def test_a_balloon_goes_over_its_npc_until_the_line() -> None:
             "bytes": [255, 254, 8, 0, 240, 255, 180, 0, 136, 1],
         },
         {"at": 12, "op": "delay", "frames": 30},
-        {"at": 16, "op": "load_text", "string": "Nobody home."},
+        {"at": 16, "op": "load_text", "string": "A made-up line!"},
         {"at": 24, "op": "end"},
     ]
     tr = soc_npcs.translate(0x2364, commands, "sc_b", npc_number=3)
@@ -6222,7 +6496,7 @@ def test_the_finder_bows_the_head_before_the_item_is_held_up() -> None:
         {"at": 16, "op": "set_npc_frame", "npc": 32, "frame": 0},
         {"at": 20, "op": "delay", "frames": 40},
         {"at": 24, "op": "set_npc_frame", "npc": 32, "frame": 33},
-        {"at": 28, "op": "load_text", "string": "Found it!"},
+        {"at": 28, "op": "load_text", "string": "Behind the crate!"},
         {"at": 36, "op": "remove_npc", "npc": 32, "mode": 0},
         {"at": 40, "op": "end"},
     ]
@@ -7393,6 +7667,40 @@ def test_a_monster_image_adds_no_shadow_of_its_own(tmp_path: Path) -> None:
     assert pictures["Shadow"].getchannel("A").getextrema() == (0, 0)
 
 
+def test_a_monsters_thumbnail_is_its_picture_cut_and_three_times_as_large() -> None:
+    import soc_thumbnails as t
+
+    red, blue = (200, 0, 0, 255), (0, 0, 200, 255)
+    small = Image.new("RGBA", (40, 40))
+    small.paste(red, (5, 6, 14, 16))  # 9 x 10 shown: 27 x 30 on the square
+    small.putpixel((5, 6), blue)
+    made = t.picture(small)
+    # 199 and 196 left over: the odd pixel goes to the left
+    assert made.size == (226, 226) and made.getbbox() == (100, 98, 127, 128)
+    assert made.crop((100, 98, 103, 101)).getcolors() == [(9, blue)]
+    assert made.getpixel((103, 98)) == red
+    wide = Image.new("RGBA", (100, 10), red)
+    wide.paste(blue, (0, 0, 20, 10))
+    part = t.picture(wide, (30, None))
+    assert [part.getpixel((x, 98)) for x in (29, 30)] == [blue, red]
+
+
+def test_a_monsters_thumbnail_is_under_the_name_the_game_makes(tmp_path: Path) -> None:
+    import soc_thumbnails as t
+
+    assert t.group_name("mn_ff1_024", "C01") == "mt_ff1_024_C01"
+    Image.new("RGBA", (8, 8), (200, 0, 0, 255)).save(tmp_path / "m.png")
+    out = tmp_path / "out"
+    mod = soc_build.ModWriter(out)
+    t.add(mod, tmp_path / "m.png", "mn_ff1_s150", "c00", 150)
+    mod.finish()
+    files = [p for p in out.rglob("Thumbnail.*") if "mt_ff1_s150_c00" in p.parts]
+    assert {p.suffix for p in files} == {".png", ".spritedata"}
+    assert {p.parent.name for p in files} == {"MT_FF1_S150_C00"}
+    keys = [json.loads(p.read_text("utf-8")) for p in out.rglob("mt_*/**/*.json")]
+    assert [k["keys"] for k in keys] == [["Thumbnail"]]
+
+
 # --- a build that is complete or stops --------------------------------------------------------
 
 
@@ -7624,6 +7932,7 @@ def test_an_older_extract_is_named_before_the_build(tmp_path: Path) -> None:
         "tilesets/1.png",
         "tilesets/1_anim0_0.png",
         "sprites/monsters/1.png",
+        "sprites/bodies/1.png",
         "sprites/field/01_0.png",
         "backgrounds/1.png",
         "sky/clouds_blue.png",
@@ -7742,3 +8051,66 @@ def test_someone_with_nothing_to_say_has_no_action() -> None:
     )
     assert soc_npcs.npc_values(silent)["action_id"] == soc_events.NO_ACTION
     assert "action_id" not in soc_npcs.npc_values(talker)  # it keeps the copied one's
+
+
+def test_every_new_row_has_an_id_in_its_part_of_the_mods_block() -> None:
+    import soc_ids
+
+    for table, parts in soc_ids.PARTS.items():
+        spans = sorted((p.offset, p.offset + p.size) for p in parts.values())
+        ends = [0, *(end for _, end in spans)]
+        assert all(at >= end for (at, _), end in zip(spans, ends, strict=False)), table
+        assert ends[-1] <= soc_ids.BLOCK_SIZE, table
+    assert soc_ids.own("content", 3, soc_ids.WEAPON) == 20103
+    assert soc_ids.outside("content", [311, 20103, 24000]) == [311, 24000]
+    assert soc_ids.outside("map", [802, 900]) == [802]
+    with pytest.raises(ValueError, match="no room"):
+        soc_ids.own("content", 100, soc_ids.WEAPON)
+
+
+def test_a_new_row_outside_the_mods_ranges_stops_the_build(tmp_path: Path) -> None:
+    import soc_ids
+
+    folder = tmp_path / "export" / soc_build.MASTER_DIR
+    folder.mkdir(parents=True)
+    (folder / "weapon.csv").write_text("id,name\n1,A\n", encoding="utf-8")
+    mod = soc_build.ModWriter(tmp_path / "mod")
+    mod.outside = soc_ids.outside
+    mod.add_table_rows(tmp_path / "export", "weapon", [["20103", "B"]])
+    with pytest.raises(ValueError, match="outside the mod's ranges"):
+        mod.add_table_rows(tmp_path / "export", "weapon", [["2", "C"]])
+
+
+def test_every_id_a_released_save_can_hold_has_a_row_to_move_to() -> None:
+    import soc_oldids
+
+    contents, monsters = soc_oldids.contents(), soc_oldids.monsters()
+    assert (len(contents), len(monsters)) == (110, 75)
+    rows = [[str(new), f"NAME_{new}"] for new in contents.values()]
+    kinds = [[str(new), f"NAME_{new}"] for new in monsters.values()]
+    plan = soc_oldids.plan(rows, kinds)
+    assert [311, 20103, "NAME_20103"] in plan["contents"]  # the first weapon
+    assert len({new for _, new, _ in plan["contents"]}) == len(contents)
+    with pytest.raises(ValueError, match="20103"):
+        soc_oldids.plan([r for r in rows if r[0] != "20103"], kinds)
+
+
+@pytest.mark.parametrize(
+    ("drop", "problems"),
+    [("20005", 0), ("311", 1), ("20006", 1)],  # followed, left behind, another row
+)
+def test_two_builds_differ_in_ids_and_nothing_else(
+    tmp_path: Path, drop: str, problems: int
+) -> None:
+    import soc_id_cmp
+
+    def build(name: str, content: str, dropped: str) -> Path:
+        tables = tmp_path / name / soc_id_cmp.TABLES
+        tables.mkdir(parents=True)
+        (tables / "content.csv").write_text(f"id,name\n{content},A\n", "utf-8")
+        head = "id,drop_content_id1,hp"
+        (tables / "monster.csv").write_text(f"{head}\n7,{dropped},311\n", "utf-8")
+        return tmp_path / name
+
+    before, after = build("before", "311", "311"), build("after", "20005", drop)
+    assert len(soc_id_cmp.compare(before, after).problems) == problems

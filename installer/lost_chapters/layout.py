@@ -5,7 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
-from . import PROGRAM, VERSION, words
+from . import PROGRAM, VERSION, packs, words
 from .packs import EUROPE, GAMES, JAPAN, PACKS, USA, Pack, RomNeed
 
 WRAP = 610  # at 96 dots per inch
@@ -83,7 +83,8 @@ class Layout:
         self.inputs: list[ttk.Widget] = []
         self._build_game(self._step(frame, "1. Your game"))
         self._build_packs(self._step(frame, "2. What to install"))
-        self._build_roms(self._step(frame, "3. Your ROMs"))
+        roms = "3. Your ROMs" if packs.OTHER_LANGUAGES_OFFERED else "3. Your ROM"
+        self._build_roms(self._step(frame, roms))
         self._build_saves(self._step(frame, "4. Your saves"))
         self._build_actions(self.actions)
 
@@ -161,6 +162,10 @@ class Layout:
             for key, pack in PACKS.items():
                 if pack.game is game:
                     self._build_pack(box, key, pack)
+        if packs.OTHER_LANGUAGES_OFFERED:
+            self._build_languages(box)
+
+    def _build_languages(self, box: ttk.LabelFrame) -> None:
         ttk.Label(box, text="Languages of the mod's text").pack(anchor="w", pady=(6, 0))
         row = ttk.Frame(box)
         row.pack(anchor="w")

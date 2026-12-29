@@ -16,6 +16,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import soc_ids
 from soc_build import MASTER_DIR, ModWriter, add_rows
 
 ATTRIBUTES = {
@@ -112,8 +113,8 @@ def load(export: Path, table: str, key: str) -> Groups:
         key,
         header,
         by_set,
-        max(int(r["id"]) for r in rows) + 1,
-        max(int(g) for g in sets) + 1,
+        soc_ids.first(table),
+        soc_ids.first(f"{table}.group_id"),
     )
 
 

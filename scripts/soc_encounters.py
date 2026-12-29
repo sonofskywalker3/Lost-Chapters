@@ -29,6 +29,7 @@ from typing import Any
 
 import numpy as np
 import soc_cells
+import soc_ids
 from soc_build import MASTER_DIR, ModWriter, add_rows
 
 log = logging.getLogger("soc_encounters")
@@ -690,11 +691,11 @@ def build_all(
         layouts(party_rows, size_of),
         sizes,
         pr_of,
-        max(int(r["id"]) for r in party_rows) + 1,
+        soc_ids.first("monster_party"),
     )
     sets = {r["id"]: r for r in set_rows}
     parties = {r["id"]: r for r in party_rows}
-    next_set = max(int(i) for i in sets) + 1
+    next_set = soc_ids.first("monster_set")
     new_sets, out = [], {}
     terrain_wanted: set[tuple[str, int]] = (
         set()

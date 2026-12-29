@@ -28,6 +28,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+import soc_ids
 import soc_inputs
 from PIL import Image
 from soc_build import MASTER_DIR, ModWriter, add_rows, read_rows
@@ -358,8 +359,7 @@ def add(
     header, rows = read_rows(export / MASTER_DIR / "mapobject.csv")
     by_id = {r[0]: r for r in rows}
     asset_col = header.index("asset_name")
-    added = mod.tables.get("mapobject", ([], []))[1]
-    next_id = max(int(r[0]) for r in [*rows, *added]) + 1
+    next_id = soc_ids.first("mapobject", "sprite")
     out: dict[int, int] = {}
     new_rows: list[list[str]] = []
     number = FIRST_NUMBER

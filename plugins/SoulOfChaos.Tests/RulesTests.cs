@@ -79,7 +79,7 @@ public class RulesTests
     [Fact]
     public void TheSagesLineTakesRightThenLeft()
     {
-        Assert.Equal("That's 4 right and 7 left.", TrialText.Numbers("That's %2d right and %d left.", 4, 7));
+        Assert.Equal("I see 4 here and 7 there.", TrialText.Numbers("I see %2d here and %d there.", 4, 7));
     }
 
     [Fact]

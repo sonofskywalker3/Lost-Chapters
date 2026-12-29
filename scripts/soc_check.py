@@ -28,7 +28,7 @@ import soc_trial
 log = logging.getLogger("soc_check")
 
 # Load the Check set's File 1 at the title: the menu opens on Load Game,
-# the save list on File 1, and the "Load this file?" prompt starts on No
+# the save list on File 1, and the prompt that asks whether to load it starts on No
 LOAD_FILE_1 = (
     r"until scenes.\[Title 180",
     "waitsec 3",

@@ -19,11 +19,13 @@ from pathlib import Path
 from typing import Any
 
 import soc_events
+import soc_ids
 
 INN_EVENTS = frozenset({0x233C, 0x23F4})
 CHAPEL_EVENTS = frozenset({0x138A})
 PRICE = 1000  # Dawn of Souls' Whisperwind inns and chapel (ROM per-map price tables)
-INN_PRICE_GROUP, CHAPEL_PRICE_GROUP = 108, 207  # after the PR's 101-107 and 201-206
+INN_PRICE_GROUP = soc_ids.first("product_group", "price")
+CHAPEL_PRICE_GROUP = INN_PRICE_GROUP + 1
 CHAPEL_TEMPLATE = ("map_20021", "Map_20021_7", "sc_chu_0001")
 PR_CHAPEL_PRICE_GROUP = 201
 ASK, DECLINE, GOOD_NIGHT, NO_GIL = (

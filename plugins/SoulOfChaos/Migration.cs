@@ -76,6 +76,7 @@ internal static class Migration
         {
             ModStorage.Set(s, DataStorage.Category.kScenarioFlag1, plan.LayoutFlag, 1);
         }
+        Ids.MarkNew(s);
     }
 
     private static void RestorePostfix(Last.Map.LoadData __instance)
@@ -92,6 +93,7 @@ internal static class Migration
             DungeonData? d = visit == null ? null : Visits.Dungeon(visit.Dungeon);
             // a visit in progress, and the save on one of its dungeon's maps other than the entrance
             bool onFloor = d != null && map != d.Entrance && Visits.DungeonOf(map) == d.Index;
+            Ids.Loaded(s);
             string? found = FlagMigration.Run(new Bits(s), plan, onFloor) switch
             {
                 MigrationResult.Moved => "a save from before the flags moved, now moved",
@@ -102,6 +104,7 @@ internal static class Migration
             {
                 Plugin.Log.LogInfo($"migration: {found} (map {map}, on a visit's floor: {onFloor})");
             }
+            Treasures.Loaded(s);
         }
         catch (Exception e)
         {

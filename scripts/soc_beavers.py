@@ -45,9 +45,7 @@ BEAVER_EVENT = 0x2346
 SAGE_EVENT = 0x2347
 GOTO_ROOM = "unknown_81"  # mode 0 left room, 1 right room, 2 back out
 IN_ROOM = "unknown_82"  # on to its target unless the beaver is in a room
-SAGE_TEXT = (
-    "unknown_85"  # mode 0 the task, 1 his asking again, 0xFF a beaver's own line
-)
+SAGE_TEXT = "unknown_85"  # mode 0 the task, 1 his asking again, 0xFF a beaver's own
 COUNTS_MATCH = "unknown_86"  # on to its target unless the counts match
 LEFT, RIGHT, OUT = 0, 1, 2
 ASK, AGAIN = 0, 1

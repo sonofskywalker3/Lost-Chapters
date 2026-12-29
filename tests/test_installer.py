@@ -18,9 +18,22 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "installer"), str(PACKAGING)]
 import check_package
 import package as package_script
 import script_list
-from lost_chapters import building, changes, operations, preflight, removing, state
+from lost_chapters import (
+    VERSION,
+    building,
+    changes,
+    operations,
+    packs,
+    preflight,
+    removing,
+    state,
+    words,
+)
+from lost_chapters.console import switched_off
 from lost_chapters.gamefiles import Cancelled, GameFolder, InstallError, inside, sha256
+from lost_chapters.main import parser
 from lost_chapters.packs import (
+    BEPINEX_SETTINGS,
     EUROPE,
     FF1,
     JAPAN,
@@ -54,6 +67,13 @@ WRITTEN = (  # by the loader and our plugins, in play
     "BepInEx/LogOutput.log",
     "BepInEx/LogOutput.1.log",
     "preloader_20261224_161000_123.log",
+)
+
+
+CONSOLE_ON = (  # with a setting of the player's, and the loader's mixed line ends
+    b"[Caching]\r\n\r\n## One\n## Two\r\nEnableAssemblyCache = false\r\n\r\n[Logging.Console]\r\n\r\n"
+    b"# Default value: true\r\nEnabled = true\r\n\r\nPreventClose = true\r\n\r\n"
+    b"[Logging.Disk]\r\n\r\nEnabled = true\r\n"
 )
 
 
@@ -171,6 +191,92 @@ def test_removing_the_pack_leaves_the_saves_plugin_and_its_loader(world: World) 
     assert world.read(SWITCH)
 
 
+def test_an_update_brings_our_mod_saves_along_unasked(world: World) -> None:
+    world.install(mod_saves=True)
+    plugin = world.root / "BepInEx/plugins/ModSaves.dll"
+    record = world.game().path("LostChapters/records/mod-saves.json")
+    old = json.loads(record.read_text("utf-8")) | {"version": "0.0.1"}
+    record.write_text(json.dumps(old), encoding="utf-8")
+    world.install()  # the window does not ask where it is there already
+    assert world.game().record("mod-saves")["version"] == VERSION
+    plugin.unlink()
+    world.install()  # deleted by the player: not brought back unasked
+    assert not plugin.exists()
+
+
+def test_the_first_start_is_explained_until_the_loader_has_set_itself_up(
+    world: World,
+) -> None:
+    assert words.FIRST_START in world.install().text
+    ready = world.game().path(operations.LOADER_READY)
+    ready.parent.mkdir(parents=True, exist_ok=True)
+    ready.write_bytes(b"made by the loader")
+    assert words.FIRST_START not in world.install().text
+
+
+@pytest.mark.parametrize("repair", [False, True])
+def test_our_loaders_window_is_switched_off_once(world: World, repair: bool) -> None:
+    done = world.install()
+    assert world.read(BEPINEX_SETTINGS) == b"[Logging.Console]\r\nEnabled = false\r\n"
+    assert words.CONSOLE_OFF in done.text
+    world.write(BEPINEX_SETTINGS, CONSOLE_ON)  # by the player
+    world.commit("two")
+    assert words.CONSOLE_OFF not in world.install().text
+    assert world.read(BEPINEX_SETTINGS) == CONSOLE_ON
+
+    record = world.game().path("LostChapters/records/loader.json")
+    old = json.loads(record.read_text("utf-8"))
+    del old[operations.CONSOLE_OFF]  # as earlier versions of this program wrote it
+    record.write_text(json.dumps(old), encoding="utf-8")
+    world.write(PLUGIN, b"broken")
+    done = operations.repair(world.res, world.game()) if repair else world.install()
+    assert words.CONSOLE_OFF in done.text
+    off = CONSOLE_ON.replace(b"Enabled = true", b"Enabled = false", 1)
+    assert world.read(BEPINEX_SETTINGS) == off
+    removing.remove_everything(world.game(), rescue_too=True)
+    assert not (world.root / "BepInEx").exists()
+
+
+@pytest.mark.parametrize("settings", [CONSOLE_ON, None])
+def test_the_window_of_a_loader_that_was_there_is_left_alone(
+    world: World, settings: bytes | None
+) -> None:
+    for name, content in LOADER_FILES.items():
+        world.write(name, content)
+    world.write("dotnet/a.dll", b"another build of it")  # so a part of it gets a record
+    if settings:
+        world.write(BEPINEX_SETTINGS, settings)
+    for commit in ("one", "two"):
+        world.commit(commit)
+        assert words.CONSOLE_OFF not in world.install().text
+        assert world.read(BEPINEX_SETTINGS) == settings
+    removing.remove_everything(world.game(), rescue_too=True)
+    assert world.read(BEPINEX_SETTINGS) == settings
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (b"[A]\nx = 1", b"[A]\nx = 1\n[Logging.Console]\nEnabled = false\n"),
+        (b"[Logging.Console]", b"[Logging.Console]\nEnabled = false\n"),
+        (
+            b"\xef\xbb\xbf[Logging.Console]\r\n Enabled=TRUE \r\n[B]\r\nEnabled = true\n",
+            b"\xef\xbb\xbf[Logging.Console]\r\n Enabled=false \r\n[B]\r\nEnabled = true\n",
+        ),
+        (  # the loader takes the last one
+            b"[Logging.Console]\nEnabled = false\n#Enabled = false\nEnabled = true",
+            b"[Logging.Console]\nEnabled = false\n#Enabled = false\nEnabled = false",
+        ),
+        (
+            b"[Logging.Console]\nEnabled = False\n",
+            b"[Logging.Console]\nEnabled = False\n",
+        ),
+    ],
+)
+def test_only_the_windows_setting_changes(before: bytes, after: bytes) -> None:
+    assert switched_off(before) == after
+
+
 def test_mod_saves_put_there_by_the_player_stays_theirs(world: World) -> None:
     name = "BepInEx/plugins/ModSaves.dll"
     world.write(name, b"the released file, built another time")
@@ -260,6 +366,35 @@ def test_the_mod_is_built_again_only_when_something_changed(world: World) -> Non
     world.install(languages=("de",))
     assert world.builds == 3
     assert operations.check(world.game()) == {}
+
+
+def test_an_update_keeps_the_languages_that_are_installed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(packs, "OTHER_LANGUAGES_OFFERED", False)
+    asked = []
+    monkeypatch.setattr(operations, "check_roms", lambda *a: asked.append(a[2]))
+    world.install(languages=("ja", "de"))
+    world.commit("two")
+    assert world.install().built  # nothing said about languages
+    assert asked == [("de", "ja")] * 2  # so their ROMs are asked for again
+    here = state.installed(world.game())[SOUL_OF_CHAOS.key]
+    assert here.languages == ("de", "ja")
+    removing.remove(world.game(), SOUL_OF_CHAOS)
+    world.install()
+    assert asked[-1] == ()
+
+
+@pytest.mark.parametrize("offered", [False, True])
+def test_the_help_names_the_language_options_only_when_offered(
+    offered: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(packs, "OTHER_LANGUAGES_OFFERED", offered)
+    shown = parser().format_help()
+    for option in ("--languages", "--eu-rom", "--jp-rom"):
+        assert (option in shown) == offered
+    given = parser().parse_args(["--languages", "de", "--eu-rom", "x.gba"])
+    assert (given.languages, given.eu_rom) == ("de", Path("x.gba"))
 
 
 def _old_version(world: World) -> None:
@@ -485,7 +620,7 @@ def test_lost_records_come_back_from_the_second_copy(world: World) -> None:
 
 def test_which_copies_are_allowed(world: World) -> None:
     (world.root / "MicrosoftGame.Config").unlink()
-    with pytest.raises(InstallError, match="never tested"):
+    with pytest.raises(InstallError, match="hardly tested"):
         world.install()
     preflight.check_allowed(world.game(), SOUL_OF_CHAOS, accept_untested=True)
     world.write("GameAssembly.dll", b"an update")

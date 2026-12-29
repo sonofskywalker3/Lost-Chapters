@@ -80,14 +80,14 @@ def test_european_text_reads_accents_from_kana_codes_and_keeps_icons() -> None:
 
 def test_japanese_text_keeps_full_width_letters() -> None:
     image = Image()
-    at = image.store("ＨＰ　かいふく\n".encode("shift_jis") + b"\x00")
-    assert tl.decode(Rom(bytes(image.data)), at, "jp") == "ＨＰ　かいふく\n"
-    assert tl.decode(Rom(bytes(image.data)), at, "us") == "HP かいふく\n"
+    at = image.store("ＨＰ　ゆきだるま\n".encode("shift_jis") + b"\x00")
+    assert tl.decode(Rom(bytes(image.data)), at, "jp") == "ＨＰ　ゆきだるま\n"
+    assert tl.decode(Rom(bytes(image.data)), at, "us") == "HP ゆきだるま\n"
 
 
 def test_a_european_record_points_at_one_string_per_language() -> None:
     image = Image()
-    names = [image.store(n.encode() + b"\x00") for n in ("Echidna", "Equidna")]
+    names = [image.store(n.encode() + b"\x00") for n in ("Kitten", "Gatito")]
     block = image.store(b"\x00" * 8)
     for i, at in enumerate(names):
         image.pointer(block + 4 * i, at)
@@ -95,7 +95,7 @@ def test_a_european_record_points_at_one_string_per_language() -> None:
     image.pointer(DIALOGUE_AT, image.store(b"Hi\x00"))
     rom = Rom(bytes(image.data))
     eu = layout("eu", ("en", "es"))
-    assert tl.read_language(rom, eu, 1)["monsters"] == ["Equidna", None]
+    assert tl.read_language(rom, eu, 1)["monsters"] == ["Gatito", None]
     assert tl.read_language(rom, eu, 0)["dialogue"][:2] == ["Hi", None]
 
 
@@ -108,7 +108,7 @@ def test_write_languages_writes_only_the_languages_ff1_pr_takes_from_that_dump(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     image = Image()
-    image.pointer(TABLE_AT, image.store("ゴブリン".encode("shift_jis") + b"\x00"))
+    image.pointer(TABLE_AT, image.store("こねこ".encode("shift_jis") + b"\x00"))
     data = bytes(image.data)
     sha1 = hashlib.sha1(data).hexdigest()
     jp = tl.RomText(
@@ -120,17 +120,17 @@ def test_write_languages_writes_only_the_languages_ff1_pr_takes_from_that_dump(
         (tmp_path / tl.LANG_DIR / "ja.json").read_text(encoding="utf-8")
     )
     assert counts == {"text_ja": 1}
-    assert written["monsters"] == ["ゴブリン", None]
-
-
-def _read(path: Path) -> dict[str, dict]:
-    data = path.read_bytes()
-    return tl.read_all(data, hashlib.sha1(data).hexdigest())
+    assert written["monsters"] == ["こねこ", None]
 
 
 def _sum(line: str) -> str:
     """A line's checksum: the game's words are not repeated here."""
     return hashlib.sha1(line.encode("utf-8")).hexdigest()[:12]
+
+
+def _read(path: Path) -> dict[str, dict]:
+    data = path.read_bytes()
+    return tl.read_all(data, hashlib.sha1(data).hexdigest())
 
 
 @pytest.mark.skipif(
@@ -157,8 +157,9 @@ def test_real_tables_hold_the_usa_lines_at_the_same_index() -> None:
         "236cbc773c28",
         "1432cd0d4cf8",
     ]
-    assert eu["en"]["monsters"][128] == us["monsters"][128] == "Echidna"
-    assert jp["monsters"][0] == "ゴブリン"
+    assert eu["en"]["monsters"][128] == us["monsters"][128]
+    assert _sum(us["monsters"][128]) == "311e04e0aef8"
+    assert _sum(jp["monsters"][0]) == "b72bd3765b77"
     # the chest's gil word each chest routine appends to the amount (dialogue 0xF0's %0)
     assert us["chest_gil"] == [" gil"] and jp["chest_gil"] == ["ギル"]
     eu_gil = [eu[c]["chest_gil"][0] for c in ("en", "de", "fr", "it", "es")]

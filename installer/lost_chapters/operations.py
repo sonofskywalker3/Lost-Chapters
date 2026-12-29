@@ -17,8 +17,12 @@ from typing import Any
 from . import VERSION, words
 from .building import Cancelled, Resources, Tell, build, loader_files, work_folder
 from .changes import Change
+from .console import switched_off
 from .gamefiles import OWN, GameFolder, InstallError
 from .packs import (
+    BEPINEX,
+    BEPINEX_SETTINGS,
+    CONFIG,
     LOADER_SETTINGS,
     MAGICITE_DONOR,
     MOD_SAVES,
@@ -39,11 +43,16 @@ from .state import (
     elsewhere,
     has_mod_saves,
     installed,
+    languages_for,
     magicite_name,
 )
 
 log = logging.getLogger("lost_chapters")
 
+# made by the loader on its first start, which needs the internet; later ones do not
+LOADER_READY = "BepInEx/interop/Assembly-CSharp.dll"
+# in the loader's record: its text window was switched off, which is done only once
+CONSOLE_OFF = "console_off"
 BUILD_SHARE = 0.92  # of the bar; the rest is putting the files in
 
 
@@ -70,6 +79,7 @@ class Outcome:
     text: str
     kept: list[Path] = field(default_factory=list)
     built: bool = False
+    console_off: bool = False  # the loader's window, by this
 
 
 # --- installing --------------------------------------------------------------------------------------------
@@ -118,6 +128,7 @@ def install(
 ) -> Outcome:
     """Installs, updates or repairs ``pack``: the loader, the saves plugin, the mod's folder, its plugin."""
     run = run or Run()
+    languages = languages_for(game, pack, languages)
     log.info("install %s %s, languages: %s", pack.key, pack.version, languages or "en")
     check_allowed(game, pack, accept_untested)
     check_place(game)
@@ -149,18 +160,32 @@ def install(
                 {f"{PLUGINS}/{pack.rescue}": res.plugin(pack.rescue)},
                 note_own(res),
             )
-            if mod_saves and (game.record(MOD_SAVES_PART) or not has_mod_saves(game)):
+            if puts_mod_saves(game, mod_saves):
                 content = {f"{PLUGINS}/{MOD_SAVES}": res.plugin(MOD_SAVES)}
                 change.put_part(MOD_SAVES_PART, content, note_own(res))
-            put_loader(change, res, files, dirs)
+            console_off = put_loader(change, res, files, dirs)
         kept = commit(change, run)
     finally:
         if work:
             clean_up(work)
-    text = words.installed(pack, old.version if old else None, languages, built is None)
+    set_up = game.path(LOADER_READY).is_file()
+    text = words.installed(
+        pack, old.version if old else None, languages, built is None, set_up
+    )
+    if console_off:
+        text += f"\n\n{words.CONSOLE_OFF}"
     if on_wine():
         text += f"\n\n{words.WINE}"
-    return Outcome(text, kept, built is not None)
+    return Outcome(text, kept, built is not None, console_off)
+
+
+def puts_mod_saves(game: GameFolder, wanted: bool) -> bool:
+    """Whether Mod Saves goes in with a pack. The window asks only where there is none, so one that this program
+    installed is brought up to date without being asked for. One the player put there is left as it is, and one
+    he deleted comes back only when he wants it."""
+    if game.record(MOD_SAVES_PART):
+        return wanted or game.path(f"{PLUGINS}/{MOD_SAVES}").is_file()
+    return wanted and not has_mod_saves(game)
 
 
 def note_own(res: Resources) -> dict[str, Any]:
@@ -191,14 +216,28 @@ def put_pack(
 
 def put_loader(
     change: Change, res: Resources, files: dict[str, bytes], dirs: list[str]
-) -> None:
+) -> bool:
+    """Returns whether this switches the loader's text window off."""
     game = change.game
-    ours = (game.record(LOADER) or {"files": {}})["files"]
+    record = game.record(LOADER) or {"files": {}, "made": []}
+    ours = record["files"]
     if MAGICITE_DONOR not in ours and game.path(MAGICITE_DONOR).is_file():
         # Magicite was here before, with the file of its own release, which does the same
         files = {n: data for n, data in files.items() if n != MAGICITE_DONOR}
     ordered = {n: files[n] for n in sorted(files, key=lambda n: (n == SWITCH, n))}
-    change.put_part(LOADER, ordered, note_own(res), settings=LOADER_SETTINGS, dirs=dirs)
+    note, console_off = note_own(res), False
+    # no BepInEx was here before us, so the loader is ours; else its settings are the player's
+    if BEPINEX in record["made"] or not game.path(BEPINEX).is_dir():
+        note[CONSOLE_OFF] = True
+        if not record.get(CONSOLE_OFF):
+            path = game.path(BEPINEX_SETTINGS)
+            there = path.read_bytes() if path.is_file() else b""
+            wanted = switched_off(there)
+            if wanted != there:
+                change.put(BEPINEX_SETTINGS, wanted)
+                dirs, console_off = [*dirs, CONFIG], True
+    change.put_part(LOADER, ordered, note, settings=LOADER_SETTINGS, dirs=dirs)
+    return console_off
 
 
 def share(tell: Tell, start: float, size: float) -> Tell:
@@ -310,13 +349,17 @@ def repair(
     if not before and not outdated:
         return Outcome(words.ALL_GOOD)
     kept: list[Path] = []
+    console_off = False
     for state in here.values():
         saves = game.record(MOD_SAVES_PART) is not None
         done = install(
             res, game, state.pack, state.languages, saves, accept_untested, run
         )
         kept += done.kept
-    return Outcome(words.repaired(before, outdated), kept)
+        console_off |= done.console_off
+    return Outcome(
+        words.repaired(before, outdated, console_off), kept, console_off=console_off
+    )
 
 
 def repair_shared(res: Resources, game: GameFolder, run: Run) -> Outcome:
@@ -324,6 +367,7 @@ def repair_shared(res: Resources, game: GameFolder, run: Run) -> Outcome:
     files, dirs = loader_files(res.payload)
     check_loader(game, files)
     change = Change(game, ticker(run, "Preparing the files", len(files)))
+    console_off = False
     with collecting(change):
         for part, name in ((RESCUE, rescue_name(game)), (MOD_SAVES_PART, MOD_SAVES)):
             if game.record(part) and name:
@@ -331,8 +375,9 @@ def repair_shared(res: Resources, game: GameFolder, run: Run) -> Outcome:
                     part, {f"{PLUGINS}/{name}": res.plugin(name)}, note_own(res)
                 )
         if game.record(LOADER):
-            put_loader(change, res, files, dirs)
-    return Outcome(words.repaired({}, []), commit(change, run))
+            console_off = put_loader(change, res, files, dirs)
+    kept = commit(change, run)
+    return Outcome(words.repaired({}, [], console_off), kept, console_off=console_off)
 
 
 def rescue_name(game: GameFolder) -> str | None:

@@ -306,7 +306,7 @@ QUIET_TO_END = frozenset({"fade", "delay"})
 
 def ends_quietly(commands: list[dict[str, Any]], at: int) -> bool:
     """Whether the GBA commands from ``at`` reach an end with only fades and delays on the way
-    (a battle's lose/flee target, a "done already" check): ending the script there loses nothing."""
+    (a battle's lose/flee target, an already-done check): ending the script there loses nothing."""
     for c in commands:
         if c["at"] < at:
             continue
@@ -1605,7 +1605,7 @@ def translate(
                 target = handover[later]
             elif target is None:
                 # a jump into the middle of a part after a battle: the event ends here. Where it
-                # lands on an end (a battle's own lose/flee target, a "done already" check) that is
+                # lands on an end (a battle's own lose/flee target, an already-done check) that is
                 # what Dawn of Souls does too: its win falls through into the after-battle part
                 target = stop
                 if not ends_quietly(commands, to):

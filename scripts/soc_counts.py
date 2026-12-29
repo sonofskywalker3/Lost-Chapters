@@ -22,6 +22,7 @@ import soc_events
 import soc_fieldsprites
 import soc_inputs
 import soc_monsters
+import soc_see_map
 import soc_sky
 import soc_spins
 import soc_statues
@@ -44,7 +45,7 @@ MAP_LAYERS = frozenset(
     }
 )
 SCRIPT, MAP_SCRIPT = "sc_", "sc_map_"
-MONSTER, MAP = "mn_", "map_"
+MONSTER, MAP, THUMBNAIL = "mn_", "map_", "mt_"
 OWN_ATLAS = "_soc"  # in the name of a tile picture the build made
 # what the plugin reads beside the groups, all made by every whole build
 PLUGIN_FILES = (
@@ -55,6 +56,7 @@ PLUGIN_FILES = (
     "deals.json",
     "drifts.json",
     "hits.json",
+    "ids.json",
     "items.json",
     "loops.json",
     "monster_copies.json",
@@ -106,6 +108,8 @@ def kind_of(path: Path) -> str:
         return _map_kind(path.stem, path.suffix)
     if group.startswith(MONSTER):
         return _picture_kind("monsters", path.suffix)
+    if group.startswith(THUMBNAIL):
+        return _picture_kind("monster thumbnails", path.suffix)
     if group.startswith(soc_inputs.FIELD_SPRITES):
         return _picture_kind("field sprites", path.suffix)
     others = {
@@ -174,7 +178,8 @@ def wanted(
 ) -> dict[str, int]:
     """Kind -> how many files the inputs call for. ``maps``: how many floors, entrances, side
     maps and scenes to build; ``worlds``: how many of them are laid out as a world; ``base_groups``: the map groups they
-    live in. The base game's world map, which gets the four doors, is one more."""
+    live in. The base game's world map, which gets the four doors, is one more, and so are the bestiary's
+    copies of it, which get their pictures."""
     monsters = json.loads((gba_dir / "monsters.json").read_text(encoding="utf-8"))
     new = monsters[soc_monsters.FIRST_NEW :]
     copies = [
@@ -185,7 +190,7 @@ def wanted(
     field = _field_groups(export, gba_dir)
     skies = len(set(soc_sky.SKY_FLOORS.values()))
     return {
-        "maps: tilemap": maps + 1,
+        "maps: tilemap": maps + 1 + len(soc_see_map.MAPS),
         "maps: entity_default": maps + 1,
         "maps: collision": maps,
         "maps: attribute": worlds + 1,
@@ -194,6 +199,8 @@ def wanted(
         "map packages": base_groups,
         "monsters: pictures": MONSTER_PICTURES * len(new),
         "monsters: picture places": MONSTER_PICTURES * len(new),
+        "monster thumbnails: pictures": len(new),
+        "monster thumbnails: picture places": len(new),
         "monster AI scripts": len(new) + len(copies),
         "field sprites: animations": len(field),
         "field sprites: atlases": len(field),
@@ -278,7 +285,7 @@ def loose_ends(files: Path) -> list[str]:
                 n for n in shown if (path.parent / f"{n}.png").as_posix() not in whole
             )
         elif path.suffix == ".png" and group.startswith(
-            (MONSTER, soc_inputs.FIELD_SPRITES)
+            (MONSTER, THUMBNAIL, soc_inputs.FIELD_SPRITES)
         ):
             place = path.with_suffix(".spritedata")
             lost = [] if place.as_posix() in whole else [place.name]

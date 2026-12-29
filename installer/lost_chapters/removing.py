@@ -9,7 +9,7 @@ from . import words, written
 from .changes import Change
 from .gamefiles import GameFolder, InstallError
 from .operations import Outcome, Run, collecting, commit
-from .packs import LOADER_PLUGINS, Pack
+from .packs import BEPINEX, LOADER_PLUGINS, Pack
 from .state import (
     LOADER,
     MOD_SAVES_PART,
@@ -22,8 +22,6 @@ from .state import (
 )
 
 log = logging.getLogger("lost_chapters")
-
-BEPINEX = "BepInEx"
 
 
 def remove(game: GameFolder, pack: Pack, run: Run | None = None) -> Outcome:

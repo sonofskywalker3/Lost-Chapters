@@ -67,6 +67,96 @@ public class VisitLogicTests
         Assert.Equal(roll.ChestMask != 0 ? VisitLogic.Closed : VisitLogic.Opened, VisitLogic.ChestFlags(d, floors)[350]);
     }
 
+    // the dungeon above with the boss's chest 300 and the battle chest 756, and each chest's second flag
+    private static DungeonData Treasury() => Dungeon() with
+    {
+        BossChests = new[] { 300 },
+        EventChests = new[] { new EventChest(100, 756, 1, new[] { 7 }) },
+        VisitedFlag = 664,
+    };
+
+    private static readonly Dictionary<int, int> OpenedOnce =
+        new() { [756] = 551, [300] = 552, [301] = 553, [302] = 554, [303] = 555 };
+
+    // a visit that lays out 301 and not 302
+    private static VisitState Visit(DungeonData d) => new(d.Index, 1, Enumerable.Range(1, 500).Select(s => (uint)s)
+        .First(s => VisitLogic.Floors(d, s).Any(f => f.Map == 100 && f.ChestMask == 0b01)));
+
+    [Fact]
+    public void APlacesTotalIsEveryChestOfAllItsLayoutsWhereverThePartyIs()
+    {
+        var d = Treasury();
+        var none = new TreasureCount(0, 5);
+        Assert.Equal(none, PlaceLogic.Treasures(d, Visit(d), OpenedOnce, _ => false));
+        Assert.Equal(none, PlaceLogic.Treasures(d, Visit(d) with { Dungeon = 3 }, OpenedOnce, _ => false));
+        Assert.Equal(none, PlaceLogic.Treasures(d, null, OpenedOnce, _ => false));
+    }
+
+    [Fact]
+    public void AChestTheVisitDidNotLayOutIsNotFoundThoughItsFlagIsSet()
+    {
+        var d = Treasury();
+        var set = new HashSet<int> { 300, 301, 302, 756 };
+        Assert.Equal(new[] { 300, 301, 756 }, PlaceLogic.OpenNow(d, Visit(d), set.Contains).OrderBy(f => f));
+        // on another dungeon's visit, or none, only the chests no roll touches can be read from their flags
+        Assert.Equal(new[] { 300, 756 }, PlaceLogic.OpenNow(d, null, set.Contains).OrderBy(f => f));
+        Assert.Equal(new TreasureCount(2, 5), PlaceLogic.Treasures(d, Visit(d) with { Dungeon = 3 }, OpenedOnce, set.Contains));
+    }
+
+    [Fact]
+    public void WhatWasOpenedStaysFoundWhenANewVisitFillsTheChests()
+    {
+        var d = Treasury();
+        var set = new HashSet<int> { 301, 302 };
+        set.UnionWith(PlaceLogic.ToRemember(new[] { d }, Visit(d), OpenedOnce, set.Contains));
+        Assert.Contains(553, set);
+        Assert.DoesNotContain(554, set);
+        Assert.Empty(PlaceLogic.ToRemember(new[] { d }, Visit(d), OpenedOnce, set.Contains)); // once is enough
+        foreach (var (flag, value) in VisitLogic.ChestFlags(d, VisitLogic.Floors(d, 9)))
+        {
+            _ = value == VisitLogic.Opened ? set.Add(flag) : set.Remove(flag);
+        }
+        Assert.Equal(new TreasureCount(1, 5), PlaceLogic.Treasures(d, new VisitState(d.Index, 0, 9), OpenedOnce, set.Contains));
+    }
+
+    [Fact]
+    public void ASaveFromBeforeTheEntranceFlagsShowsWhichDungeonsItWasIn()
+    {
+        var here = Treasury();
+        var rolled = new DungeonData(1, "b", 0, 0, new Dictionary<int, int>(), new[] { new PoolEntry(200, new[] { 1 }, 1, new[] { 320 }, new[] { 1 }) },
+            new List<IReadOnlyList<int[]?>>(), new int[0]);
+        var never = rolled with { Index = 2, Pool = new[] { new PoolEntry(300, new[] { 1 }, 1, new[] { 330 }, new[] { 1 }) } };
+        var all = new[] { here, rolled, never };
+        Assert.Equal(new[] { 0, 1 }, PlaceLogic.BeenIn(all, new VisitState(0, 0, 5), f => f == 320).Select(d => d.Index));
+        // no stairs ever taken: the flags are another mod's
+        Assert.Empty(PlaceLogic.BeenIn(all, null, f => f == 320));
+    }
+
+    [Theory]
+    [InlineData(new[] { 20001 }, true)]
+    [InlineData(new[] { 23999, 20000 }, true)]
+    [InlineData(new[] { 128 }, false)]
+    [InlineData(new[] { 24000 }, false)]
+    [InlineData(new[] { 20001, 128 }, false)] // an entry it shares with the game is the game's
+    [InlineData(new int[0], false)]
+    public void ABestiaryEntryIsTheModsWhenAllItsRowsAre(int[] rows, bool own) => Assert.Equal(own, OwnRows.IsOwnEntry(rows));
+
+    [Fact]
+    public void FallenCopiesCountForTheirBaseMonster()
+    {
+        var copies = new Dictionary<int, int> { [20068] = 69, [20084] = 85 };
+        Assert.Equal(new Dictionary<int, int> { [85] = 2, [69] = 1 }, OwnRows.CopiesByBase(new[] { 20084, 20147, 20068, 20084, 1 }, copies));
+    }
+
+    [Fact]
+    public void OnlyPlacesBeenToGoOnTheMapAndOnlyOnce()
+    {
+        var rows = new Dictionary<int, int> { [2] = 20002, [0] = 20000, [1] = 20001 };
+        var add = PlaceLogic.ToAdd(rows, new HashSet<int> { 33, 20001 }, _ => true);
+        Assert.Equal(new[] { 20000, 20002 }, add.Select(a => a.Value));
+        Assert.Equal(new[] { 2 }, PlaceLogic.ToAdd(rows, new HashSet<int>(), id => id == 20002).Select(a => a.Key));
+    }
+
     [Fact]
     public void ADepthShopSellsShop40To43ByTensOfFloors()
     {
@@ -452,5 +542,30 @@ public class VisitLogicTests
         Assert.Equal("MSG_MAP_NAME_SOC_B01", VisitLogic.NameKey(d, visit, floors[0].Map, entrances, safe));
         Assert.Null(VisitLogic.NameKey(d, visit, d.Entrance, entrances, safe));
         Assert.Null(VisitLogic.NameKey(d, visit, 901, entrances, safe)); // another dungeon's, after a visit here
+    }
+
+    // the game's row, read in its key_gps bundle: found, "/", total, two digits each, up to 672
+    private static readonly NumberRow Row = new(new Box(0, 540), new Box(540, 54), new Box(593, 32), new Box(618, 54));
+
+    [Theory]
+    [InlineData("3", "14", 540, 54, 593, 618, 54)] // the game's own
+    [InlineData("0", "141", 513, 54, 566, 591, 81)]
+    [InlineData("100", "141", 486, 81, 566, 591, 81)]
+    public void ARowOfThreeDigitsGrowsToTheLeftAndIsTheGamesAgainForTheNextPlace(
+        string found, string total, float foundX, float foundWidth, float separatorX, float totalX, float totalWidth)
+    {
+        NumberRow fit = NumberRoom.Fit(Row, found, total, false);
+        Assert.Equal(
+            new NumberRow(Row.Label, new Box(foundX, foundWidth), new Box(separatorX, 32), new Box(totalX, totalWidth)), fit);
+        Assert.Equal(fit, NumberRoom.Fit(fit, found, total, false));
+        Assert.Equal(Row, NumberRoom.Fit(fit, "9", "20", false));
+    }
+
+    [Fact]
+    public void AStackedRowKeepsItsLengthAndTheLabelGivesTheRoom()
+    {
+        NumberRow fit = NumberRoom.Fit(Row, "100", "141", true);
+        Assert.Equal(new NumberRow(new Box(0, 486), new Box(540, 81), Row.Separator, new Box(618, 81)), fit);
+        Assert.Equal(Row, NumberRoom.Fit(fit, "9", "20", true));
     }
 }

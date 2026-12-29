@@ -49,6 +49,7 @@ EXTRACT_FILES = {
     "events": "events/*.json",
     "ai": "ai/*.json",
     "monster_sprites": "sprites/monsters/*.png",
+    "monster_bodies": "sprites/bodies/*.png",
     "battle_backgrounds": "backgrounds/*.png",
 }
 EXTRACT_SINGLES = (

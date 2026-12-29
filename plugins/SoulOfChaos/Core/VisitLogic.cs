@@ -34,7 +34,9 @@ public sealed record DungeonData(
     int AlternateMap = -1,
     IReadOnlyList<int>? Alternates = null,
     IReadOnlyList<PoolEntry>? AlternateEntries = null,
-    IReadOnlyList<EventChest>? EventChests = null
+    IReadOnlyList<EventChest>? EventChests = null,
+    IReadOnlyList<int>? BossChests = null,
+    int VisitedFlag = 0
 )
 {
     /// <summary>Every map a visit can land on: the pool (in the order the generator shuffles it) and

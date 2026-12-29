@@ -42,6 +42,19 @@ def alternate(the_plan: Any, record: dict[str, Any], pool: list[int]) -> dict[st
     }
 
 
+def boss_chests(
+    the_plan: Any, dungeon: int, chests: dict[int, list[soc_floor.Chest]]
+) -> list[int]:
+    """The flags of a dungeon's chests that stand in their maps' own tiles: no roll moves them."""
+    return sorted(
+        c.flag
+        for g, p in the_plan.maps.items()
+        if p.dungeon.index == dungeon and p.spec is not None
+        for c in chests.get(g, [])
+        if c.in_tiles
+    )
+
+
 def visits(
     the_plan: Any,
     dungeons: tuple[Any, ...],
@@ -147,6 +160,10 @@ def visits(
                     if p.dungeon.index == d.index
                     for b in p.bosses
                 ),
+                # the chests no visit fills again (the bosses')
+                "boss_chest_flags": boss_chests(the_plan, d.index, chests),
+                # set by the entrance's script (soc_dungeon), named by its gps_point row (soc_places)
+                "visited_flag": soc_flags.VISITED_FLAGS[d.index],
                 # chests that run an event: there in one task stage only (the floor under them in
                 # the others), shut again on a new visit, silent once open
                 "event_chests": [
@@ -168,6 +185,8 @@ def visits(
     return {
         "stairs_point": stairs_point,
         "dungeons": out,
+        # each chest's second flag: the player has ever opened it (Core/PlaceLogic.cs)
+        "chest_opened_flags": [list(pair) for pair in soc_flags.OPENED_FLAGS.items()],
         "encounters": encounters or {},
         "floors_per_tier": enc["floors_per_tier"],
         "title_prefix": soc_dungeon.map_floor_key(0)[:-1],

@@ -32,23 +32,23 @@ US = {
     R("dialogue", 0xF2): "Not a thing in it.",
 }
 DE = {
-    R("dialogue", 1): "Dies ist der Wein-\nkeller hier.\nRosetta-\nStein.",
+    R("dialogue", 1): "Dort war der Wein-\nkeller einst.\nGarten-\nZwerg.",
     R("dialogue", 2): "%0 liegt nun hier.",
-    R("dialogue", 3): "Ach, gefunden.",
-    R("dialogue", 4): "Mist, gefunden.",
+    R("dialogue", 3): "Ach, da bin ich.",
+    R("dialogue", 4): "Mist, da bin ich.",
     R("dialogue", 5): "%d rechts und\n%d links.",
     R("dialogue", 6): "%2 kostet %1 Gil.",
-    R("items", 0, "name"): "{8750}Roboterarme",
-    R("monsters", 7): "Echidna",
+    R("items", 0, "name"): "{8750}Schubkarre",
+    R("monsters", 7): "Katze",
     R("dialogue", 0xF0): "%0 lag darin!",
     R("chest_gil", 0): " Gil",
-    R("dialogue", 0xF2): "Nichts ist darin.",
+    R("dialogue", 0xF2): "Nichts liegt darin.",
 }
 JA = {
     **DE,
-    R("dialogue", 1): "「ここは、\n　ほこら。\n\n\n　むかしは」",
-    R("monsters", 7): "エキドナ",
-    R("dialogue", 0xF0): "このはこのなかは\n「%0」だった！！",
+    R("dialogue", 1): "「あれが、\n　すいしゃ。\n\n\n　もうない」",
+    R("monsters", 7): "こねこ",
+    R("dialogue", 0xF0): "なべのそこに\n「%0」がいたよ！！",
     R("chest_gil", 0): "ギル",
 }
 LINES = {
@@ -98,15 +98,15 @@ def test_german_lines_take_the_rom_text_shaped_as_the_build_shaped_the_english()
     out = sl.render(LINES, traced(), US, DE, PR_DE, "de")
     assert out.english == [] and out.ambiguous == []
     assert (
-        out.lines["MSG_SOC_EV_2328_0"] == "Dies ist der Weinkeller hier. Rosetta-Stein."
+        out.lines["MSG_SOC_EV_2328_0"] == "Dort war der Weinkeller einst. Garten-Zwerg."
     )
-    assert out.lines["MSG_SOC_EV_2370_K0_2"] == "Roboterarme liegt nun hier."
-    assert out.lines["MSG_SOC_EV_23C1_N01_P0_1"] == "Mist, gefunden."
+    assert out.lines["MSG_SOC_EV_2370_K0_2"] == "Schubkarre liegt nun hier."
+    assert out.lines["MSG_SOC_EV_23C1_N01_P0_1"] == "Mist, da bin ich."
     assert out.lines["MSG_SOC_BEAVER_T_AGAIN"] == "%d rechts und %d links."
     assert (
         out.lines["MSG_SOC_EV_2400_0"] == "%2 kostet %1 Gil."
     )  # numbered fields by number
-    assert out.lines["MSG_SOC_KEY_NAME_18"] == "<IC_IOBJ>Roboterarme"
+    assert out.lines["MSG_SOC_KEY_NAME_18"] == "<IC_IOBJ>Schubkarre"
     assert out.lines["MSG_MAP_NAME_SOC_M916"] == "7. UG"
     assert out.lines["MSG_SOC_CHEST_GIL"] == "(NUM) Gil lag darin!"
     assert out.lines["MSG_SOC_EV_2422_LOCK"] == "Diese Tür bleibt zu."
@@ -114,12 +114,12 @@ def test_german_lines_take_the_rom_text_shaped_as_the_build_shaped_the_english()
 
 def test_japanese_keeps_the_rom_line_breaks_as_ff1_pr_japanese_does() -> None:
     out = sl.render(LINES, traced(), US, JA, {}, "ja")
-    assert out.lines["MSG_SOC_EV_2328_0"] == "「ここは、\\n　ほこら。<P>\\n　むかしは」"
-    assert out.lines["MSG_SOC_MON_NAME_007"] == "エキドナ"
-    assert out.lines["MSG_MAP_NAME_SOC_M916"] == "Ｂ７Ｆ"
     assert (
-        out.lines["MSG_SOC_CHEST_GIL"] == "このはこのなかは\\n「(NUM)ギル」だった！！"
+        out.lines["MSG_SOC_EV_2328_0"] == "「あれが、\\n　すいしゃ。<P>\\n　もうない」"
     )
+    assert out.lines["MSG_SOC_MON_NAME_007"] == "こねこ"
+    assert out.lines["MSG_MAP_NAME_SOC_M916"] == "Ｂ７Ｆ"
+    assert out.lines["MSG_SOC_CHEST_GIL"] == "なべのそこに\\n「(NUM)ギル」がいたよ！！"
 
 
 @pytest.mark.parametrize(

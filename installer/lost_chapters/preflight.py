@@ -36,7 +36,7 @@ def check_allowed(game: GameFolder, pack: Pack, accept_untested: bool) -> None:
     if game.copy == STEAM:
         if not accept_untested:
             raise InstallError(words.STEAM_NOT_ACCEPTED)
-        log.warning("a Steam copy; the player was told that it was never tested")
+        log.warning("a Steam copy; the player was told that it is hardly tested")
     if game.build is None:
         log.warning("unknown build of %s: %s", game.game.title, " ".join(game.hashes))
 
@@ -61,7 +61,8 @@ def check_roms(res: Resources, pack: Pack, languages: tuple[str, ...]) -> None:
         path = res.roms.get(need.key)
         problem = "It was not chosen." if path is None else check_rom(path, need)
         if problem:
-            names = [n for n, rom in pack.languages.values() if rom == need]
+            chosen = (pack.languages[c] for c in languages)
+            names = [name for name, rom in chosen if rom == need]
             raise InstallError(
                 words.rom_problem(need, problem, names, need == pack.rom)
             )

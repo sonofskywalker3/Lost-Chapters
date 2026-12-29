@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import soc_ids
 import soc_inputs
 from PIL import Image
 from soc_build import MASTER_DIR, ModWriter, add_rows, read_rows
@@ -105,7 +106,7 @@ def add(export: Path, mod: ModWriter, game: Path) -> list[int]:
     """The four grey statues; returns their mapobject ids by dungeon."""
     header, rows = read_rows(export / MASTER_DIR / "mapobject.csv")
     by_id = {r[0]: r for r in rows}
-    next_id = max(int(r[0]) for r in rows) + 1
+    next_id = soc_ids.first("mapobject", "statue")
     new_rows: list[list[str]] = []
     ids: list[int] = []
     for obj in FIEND_OBJECTS:
@@ -199,8 +200,7 @@ def add_flame(export: Path, mod: ModWriter, ff4: Path | None) -> int | None:
     mod.put(FLAME_NAME, f"{folder}/{up}", ".atlas", atlas, up)
     header, rows = read_rows(export / MASTER_DIR / "mapobject.csv")
     orb = next(r for r in rows if r[0] == str(ORB_OBJECT))
-    added = mod.tables.get("mapobject", ([], []))[1]  # the statues' rows, made first
-    new_id = max(int(r[0]) for r in [*rows, *added]) + 1
+    new_id = soc_ids.first("mapobject", "flame")
     row = list(orb)
     row[0] = str(new_id)
     row[header.index("asset_name")] = FLAME_NAME
@@ -261,8 +261,7 @@ def add_clear(export: Path, mod: ModWriter) -> int:
         up,
     )
     header, rows = read_rows(export / MASTER_DIR / "mapobject.csv")
-    added = mod.tables.get("mapobject", ([], []))[1]
-    new_id = max(int(r[0]) for r in [*rows, *added]) + 1
+    new_id = soc_ids.first("mapobject", "clear")
     row = list(next(r for r in rows if r[0] == str(ORB_OBJECT)))
     row[0] = str(new_id)
     row[header.index("asset_name")] = CLEAR_NAME

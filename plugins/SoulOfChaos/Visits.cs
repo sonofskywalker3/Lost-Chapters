@@ -75,6 +75,7 @@ internal static class Visits
             return;
         }
         Load(File.ReadAllText(path));
+        Treasures.Load(modFolder);
         harmony.Patch(
             AccessTools.Method(typeof(FieldController), nameof(FieldController.OnCacheTelepoPoint)),
             prefix: new HarmonyMethod(typeof(Visits), nameof(DoorPrefix))
@@ -213,7 +214,9 @@ internal static class Visits
                         c.GetProperty("chest_flag").GetInt32(),
                         c.GetProperty("stage").GetInt32(),
                         Ints(c.GetProperty("floor")).ToList())).ToList()
-                    : null
+                    : null,
+                d.TryGetProperty("boss_chest_flags", out JsonElement bossChests) ? Ints(bossChests) : null,
+                d.TryGetProperty("visited_flag", out JsonElement visited) ? visited.GetInt32() : 0
             ));
             foreach (JsonProperty m in d.GetProperty("maps").EnumerateObject())
             {
@@ -255,6 +258,8 @@ internal static class Visits
         ModStorage.Set(s, DataStorage.Category.kScenarioVariable, VarFloor, v.Floor);
         ModStorage.Set(s, DataStorage.Category.kScenarioVariable, VarSeed, unchecked((int)v.Seed));
     }
+
+    internal static IReadOnlyList<DungeonData> All => dungeons;
 
     internal static DungeonData? Dungeon(int index) => dungeons.FirstOrDefault(d => d.Index == index);
 
@@ -453,6 +458,7 @@ internal static class Visits
         var visit = new VisitState(d.Index, 0, seed);
         DataStorage s = DataStorage.Instance;
         Migration.MarkNewLayout(s);
+        Treasures.Remember(s); // the visit this one replaces: its floors and flags are about to go
         foreach (int flag in d.BossFlags)
         {
             ModStorage.Set(s, DataStorage.Category.kScenarioFlag1, flag, 0);

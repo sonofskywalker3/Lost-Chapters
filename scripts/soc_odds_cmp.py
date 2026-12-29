@@ -11,7 +11,7 @@ calls, and all 2^24 low states are tried (``shared_odds``). Layout 1 rolls the L
 within one unit per built party holding it (exact where the tier's total holds it). Every party, tier and draw is listed when it
 differs; ``--plant`` doubles one built weight first, to show the comparison can fail.
 
-    uv run python scripts/soc_odds_cmp.py <build out> --rom <Dawn of Souls (USA).gba> --export <PR export>
+    uv run python scripts/soc_odds_cmp.py <build out> --rom <Dawn of Souls (USA).gba>
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from itertools import product
 from pathlib import Path
 
 import numpy as np
+import soc_ids
 from soc_modwriter import mod_files
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -56,7 +57,6 @@ FIRST_NEW = (
 )
 PARTY_SLOTS = 9
 PARTIES = "master/Assets/GameAssets/Serial/Data/Master/monster_party.csv"
-MONSTERS = "master/Assets/GameAssets/Serial/Data/Master/monster.csv"
 DRAW_MARK = "soc_draw_"
 
 Party = tuple[tuple[int, int], ...]  # sorted (PR monster, count)
@@ -183,12 +183,10 @@ def combos(
     return out, empty
 
 
-def pr_ids(build: Path, export: Path) -> dict[int, int]:
+def pr_ids(build: Path) -> dict[int, int]:
     """GBA monster -> PR monster as the build numbers them: base monsters id + 1 or their copy
-    (monster_copies.json), Soul of Chaos's own after FF1 PR's last monster in GBA order."""
-    with (export / MONSTERS).open(encoding="utf-8", newline="") as f:
-        last = max(int(r["id"]) for r in csv.DictReader(f))
-    ids = {g: last + 1 + g - FIRST_NEW for g in range(FIRST_NEW, BYTE_VALUES)}
+    (monster_copies.json), Soul of Chaos's own by their GBA number (soc_ids)."""
+    ids = {g: soc_ids.own("monster", g) for g in range(FIRST_NEW, BYTE_VALUES)}
     copies = json.loads((build / "monster_copies.json").read_text(encoding="utf-8"))
     for pr, base in copies["copies"].items():
         ids[base - 1] = int(pr)
@@ -242,11 +240,11 @@ def compare(
 
 
 def check(
-    build: Path, rom: Rom, export: Path, plant: str | None = None
+    build: Path, rom: Rom, plant: str | None = None
 ) -> tuple[int, int, list[str], Fraction, int]:
     """(tiers checked, parties checked, differences, largest error, empty rolls dropped)."""
     visits = json.loads((build / "visits.json").read_text(encoding="utf-8"))
-    pr = pr_ids(build, export)
+    pr = pr_ids(build)
     party_of = parties(build)
     odds = [rom.bytes_at(SLOT_TABLE, SLOT_ROLLS).count(s) for s in range(SLOTS)]
     if plant:
@@ -285,11 +283,10 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("build", type=mod_files)
     p.add_argument("--rom", type=Path, required=True)
-    p.add_argument("--export", type=Path, required=True)
     p.add_argument("--plant", help="table@bg:tier:index, that built weight doubled")
     a = p.parse_args(argv)
     rom = Rom(a.rom.read_bytes())
-    tiers, n, bad, worst, empty = check(a.build, rom, a.export, a.plant)
+    tiers, n, bad, worst, empty = check(a.build, rom, a.plant)
     for line in bad:
         LOG.info("DIFF %s", line)
     LOG.info(

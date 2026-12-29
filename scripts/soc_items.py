@@ -31,6 +31,7 @@ from typing import Any
 import soc_content
 import soc_events
 import soc_flags
+import soc_ids
 import soc_monsters
 import soc_resist
 import soc_sort
@@ -111,11 +112,10 @@ WEAR_TYPE = 1  # condition_group.type_id on FF4 PR's worn status (group 45)
 
 
 # The Megalixir: Dawn of Souls item 8, which FF1 PR leaves out (its item table skips 5 and 8).
-# Added as item 8 (content 9, the game's own item + 1 numbering): the player's Elixir row with
-# every target range set to the whole party, as the tents and Healara have it.
+# The player's Elixir row with every target range set to the whole party, as the tents and Healara
+# have it.
 ELIXIR_ITEM = "7"
-MEGALIXIR_ITEM = "8"
-MEGALIXIR_CONTENT = 9
+MEGALIXIR = 8
 CONTENT_TYPE_ITEM = "1"
 RANGE_ALL_ALLIES = "2"
 RANGE_COLUMNS = ("renge_id", "menu_renge_id", "battle_renge_id")
@@ -155,12 +155,9 @@ SOMA_CHARGES = 1
 FULL_CHARGES = 9  # the most charges a spell level holds
 RAISERS_FILE = "items.json"
 # Key items the Soul of Chaos events give and take (Whisperwind's trading chain, event items
-# 18 on) that the PR lacks: a row as its own key items (type 2, the Crown's), at ids of their own
+# 18 on) that the PR lacks: a row as its own key items (type 2, the Crown's)
 KEY_ITEM_MODEL = "Crown"
-KEY_ITEM_ID_BASE = 200  # item id = this + the event item's index
-KEY_CONTENT_BASE = (
-    900  # content id = this + the index (clear of the game's and the mod's)
-)
+KEY_SORT_BASE = 200  # sort_id = this + the event item's index: after every other item
 KEY_ICON = "<IC_IOBJ>"
 ABILITY_COLUMNS = {  # item column <- ability column, for an item casting the ability
     "attribute_id": "attribute_id",
@@ -184,18 +181,19 @@ def megalixir_rows(
     ``rows`` are the item table's); ``sell`` is the GBA's sell price (2000; else the Elixir's)."""
     elixir = next(r for r in rows if r[0] == ELIXIR_ITEM)
     item = dict(zip(header, elixir, strict=True))
-    item.update(id=MEGALIXIR_ITEM, sort_id=MEGALIXIR_ITEM)
+    new_id = str(soc_ids.own("item", MEGALIXIR, soc_ids.ITEM))
+    item.update(id=new_id, sort_id=str(MEGALIXIR))
     item.update(dict.fromkeys(RANGE_COLUMNS, RANGE_ALL_ALLIES))
     if sell is not None:
         item["sell"] = str(sell)
     content = [
-        str(MEGALIXIR_CONTENT),
+        new_id,
         MEGALIXIR_NAME_KEY,
         "None",
         MEGALIXIR_INFO_KEY,
         "0",
         CONTENT_TYPE_ITEM,
-        MEGALIXIR_ITEM,
+        new_id,
     ]
     return [item[h] for h in header], content
 
@@ -208,7 +206,7 @@ def add_megalixir(
 ) -> None:
     header, rows = read_rows(export / MASTER_DIR / "item.csv")
     gba_items = json.loads((gba_dir / "items.json").read_text(encoding="utf-8"))
-    gba = next(i for i in gba_items if i["id"] == int(MEGALIXIR_ITEM))
+    gba = next(i for i in gba_items if i["id"] == MEGALIXIR)
     text = {
         MEGALIXIR_NAME_KEY: f"<IC_DRAG>{MEGALIXIR_NAME}",
         MEGALIXIR_INFO_KEY: gba["description"],  # Dawn of Souls' own line
@@ -217,7 +215,7 @@ def add_megalixir(
     add_rows(mod, export, "item", [item])
     add_rows(mod, export, "content", [content])
     add_text(mod, export, text)
-    contents.add("item", MEGALIXIR_NAME, MEGALIXIR_CONTENT)
+    contents.add("item", MEGALIXIR_NAME, int(content[0]))
 
 
 @dataclass
@@ -227,7 +225,6 @@ class Game:
     tables: dict[str, dict[str, dict[str, str]]]
     headers: dict[str, list[str]]
     names: dict[tuple[str, str], str]  # (content type, PR id) -> name with markup
-    content_ids: set[int]
     gba: dict[str, list[dict[str, Any]]]
     abilities: dict[str, dict[str, str]]  # normalised name -> ability row
     spells: list[dict[str, Any]] = field(default_factory=list)  # GBA spells, by id
@@ -269,7 +266,6 @@ def load(export: Path, gba_dir: Path) -> Game:
         tables,
         headers,
         names,
-        {int(i) for i in content},
         gba,
         abilities,
         spells,
@@ -355,7 +351,7 @@ def job_groups(export: Path) -> JobGroups:
     by_flags: dict[tuple[str, ...], str] = {}
     for gid, r in sorted(rows.items(), key=lambda kv: int(kv[0])):
         by_flags.setdefault(tuple(r[h] for h in header[1:]), gid)
-    return JobGroups(header, by_flags, job_ids, max(int(i) for i in rows) + 1)
+    return JobGroups(header, by_flags, job_ids, soc_ids.first("job_group"))
 
 
 def _traits(g: dict[str, Any], kind: str) -> frozenset[str]:
@@ -373,7 +369,7 @@ def condition_copy(
     header, rows = read_rows(export / MASTER_DIR / "condition.csv")
     col = {h: i for i, h in enumerate(header)}
     model = next(r for r in rows if r[col["id"]] == str(condition))
-    new_id = max(int(r[col["id"]]) for r in rows) + 1
+    new_id = soc_ids.first("condition")
     row = list(model)
     row[col["id"]] = str(new_id)
     row[col[RATE_COLUMN]] = str(rate)
@@ -543,7 +539,8 @@ def item_row(
         game.reduced[new["name"]] = (
             f"{effect}: the PR's items cannot raise stats for good; it has no use"
         )
-    row.update(id=str(new_id), sort_id=str(new_id))
+    # its place in lists is Dawn of Souls' own, among FF1 PR's items, which kept their numbers
+    row.update(id=str(new_id), sort_id=str(new["id"]))
     for g, col in CHECKED["item"].items():
         row[col] = str(new[g])
     return row
@@ -564,11 +561,12 @@ def add_key_items(
     for e in json.loads(path.read_text(encoding="utf-8"))["event_items"]:
         if e.get("type") != "key_item" or soc_content.norm(e["name"]) in have:
             continue
-        item_id = KEY_ITEM_ID_BASE + e["index"]
-        content_id = KEY_CONTENT_BASE + e["index"]
+        item_id = soc_ids.own("item", e["index"], soc_ids.EVENT_ITEM)
+        content_id = soc_ids.own("content", e["index"], soc_ids.EVENT_ITEM)
+        place = str(KEY_SORT_BASE + e["index"])
         rows.append(
             [
-                {**model, "id": str(item_id), "sort_id": str(item_id)}[h]
+                {**model, "id": str(item_id), "sort_id": place}[h]
                 for h in game.headers["item"]
             ]
         )
@@ -649,8 +647,6 @@ def add_all(
     spells = game.spells
     jobs = job_groups(export)
     looks = soc_weaponlooks.WeaponLooks(export, gba_dir, base_pairs(game, "weapon"))
-    next_id = {k: max(int(i) for i in game.tables[k]) + 1 for k in ("weapon", "armor")}
-    next_content = max(game.content_ids) + 1
     raisers: dict[str, dict[str, Any]] = {}
     gear: dict[str, Any] = {}
     places: dict[tuple[str, int], int] = {}  # soc_sort.write
@@ -667,22 +663,16 @@ def add_all(
         )
         for g in listed:
             norm = soc_content.norm(g["name"])
-            if norm in have or (kind, g["id"]) == ("item", int(MEGALIXIR_ITEM)):
+            if norm in have or (kind, g["id"]) == ("item", MEGALIXIR):
                 continue
             if wanted is not None and (kind, g["id"]) not in wanted:
                 continue
             if kind == "item":
-                new_id = g["id"]
-                if str(new_id) in game.tables["item"]:
-                    raise ValueError(f"item id {new_id} is the game's")
+                new_id = soc_ids.own(kind, g["id"], kind)
                 row = item_row(game, g, new_id, spells)
                 icon = _icon(game.names[(CONTENT_TYPE["item"], "1")])
-                content_id = (
-                    new_id + 1 if new_id + 1 not in game.content_ids else next_content
-                )
             else:
-                new_id = next_id[kind]
-                next_id[kind] += 1
+                new_id = soc_ids.own(kind, g["sort_order"], kind)
                 row, model_gba = equipment_row(game, kind, g, new_id, resist, jobs)
                 if kind == "armor":
                     dodge_look(game, g["name"], row)
@@ -700,10 +690,8 @@ def add_all(
                     )
                 pr_model = pr_by_name(game, kind)[soc_content.norm(model_gba["name"])]
                 icon = _icon(game.names[(CONTENT_TYPE[kind], pr_model)])
-                content_id = next_content
-            if content_id == next_content:
-                next_content += 1
-            game.content_ids.add(content_id)
+            # a thing and its content row have the same number
+            content_id = new_id
             name_key = f"MSG_SOC_{TEXT_KIND[kind]}_NAME_{g['id']:02d}"
             info_key = f"MSG_SOC_{TEXT_KIND[kind]}_INF_{g['id']:02d}"
             new_rows.append([row[h] for h in game.headers[kind]])

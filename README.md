@@ -13,7 +13,7 @@ The first pack is **Soul of Chaos** for FINAL FANTASY. It is a beta.
 
 | Pack | Game | Taken from | Version |
 | --- | --- | --- | --- |
-| Soul of Chaos | FINAL FANTASY (I) | Dawn of Souls, Game Boy Advance | 0.1.1 beta |
+| Soul of Chaos | FINAL FANTASY (I) | Dawn of Souls, Game Boy Advance | 0.1.2 beta |
 
 There is no game content in this download. The installer reads your own copy of the Pixel Remaster
 and your own copy of Dawn of Souls, and builds the pack on your computer from those.
@@ -32,6 +32,9 @@ The four bonus dungeons of Dawn of Souls:
 With them come their monsters and bosses, treasure, new weapons, armour and items, and the people,
 towns and shops you meet on the way down. As in Dawn of Souls, the order of the floors changes from
 one visit to the next.
+
+The new monsters are in the bestiary with their pictures, counts and locations, after the game's own. Once you have
+reached a dungeon, the map lists it with its treasure count. None of it counts toward the base game's achievements.
 
 I kept the Pixel Remaster's own rules and look wherever it has them. So these are **not** changed,
 in the new dungeons or anywhere else:
@@ -53,15 +56,8 @@ Three things people may take for faults:
   version, 1.2.1.0. For Steam, read the next section first.
 - **Your own Dawn of Souls ROM, the USA version** ("Final Fantasy I & II: Dawn of Souls (USA)").
   SHA-1 `6472695d69661490f78245e2982e1e676c080be7`. I can't supply it or tell you where to find it.
-- **For other languages, a second ROM of your own**, on top of the USA one:
-
-  | Language of the new text | ROM | SHA-1 |
-  | --- | --- | --- |
-  | English | USA | as above |
-  | German, French, Italian, Spanish | Europe (En,Fr,De,Es,It) | `200c4aaae84720f56c8140f7e8d0086292121c4b` |
-  | Japanese | Final Fantasy I, II Advance (Japan) (Rev 1) | `3d1c580b9b3007f6f910d80f4c7421f5d2e19dbe` |
-
-  In the game's other languages the new text is in English.
+- **English only for now.** Additional language support will be added in the next release. If the game is set to
+  another language, the new text is in English.
 - About 1 GB of free disk space while it builds. The finished pack takes about 140 MB, of which about
   75 MB is the mod loader.
 
@@ -88,13 +84,12 @@ This is for the PC version only. It does not work on Switch or any other console
 ## Install
 
 1. **Back up your saves.** See [Saves](#saves).
-2. Download `LostChapters-0.1.1.zip` (about 71 MB) from
+2. Download `LostChapters-0.1.2.zip` (about 71 MB) from
    [Releases](https://github.com/sonofskywalker3/Lost-Chapters/releases) and unpack it into a folder of its own.
 3. Close the game and start `LostChapters.exe`. Windows will probably warn you: see
    [The Windows warning](#the-windows-warning).
-4. Choose your game (the installer usually finds it by itself), tick Soul of Chaos and the languages you
-   want, choose your ROM or ROMs, choose where your saves go, and press Install. It took 5 to 9 minutes on my
-   computer with every language, and less in English only. A slower computer needs longer.
+4. Choose your game (the installer usually finds it by itself), tick Soul of Chaos, choose your ROM, choose where
+   your saves go, and press Install. It took about 5 minutes on my computer. A slower computer needs longer.
 5. Start the game as you always do. **The first start is slow**, several minutes on some computers,
    and needs the internet: the mod loader prepares itself once. Leave it alone until the title screen comes up.
 
@@ -102,7 +97,13 @@ The installer also adds two things the pack needs, and nothing works without the
 [BepInEx](https://github.com/BepInEx/BepInEx) 6.0.0-pre.2, the mod loader, and
 [Magicite](https://github.com/Silvris/Magicite) 2.2.0, which loads new content. Both are in the zip, so the
 installer itself downloads nothing. If the game already has a different version of the loader, the installer
-stops and changes nothing.
+stops and changes nothing. When it puts the loader in, it switches off the loader's black text window. If you already
+had BepInEx, your settings are left alone.
+
+**To update**, run the new version's installer, choose your ROM again and press Update. You don't need a new game: a save
+from an older version is moved over when you load it, and the file changes only when you save. Don't go back to an older
+version with it after that. If you installed another language with 0.1.1, you need that region's ROM again
+alongside the USA one.
 
 **Check and repair** in the installer looks at every file it put in and puts back what is missing or changed.
 
@@ -117,7 +118,7 @@ Windows may show a blue box saying it protected your PC from an unknown publishe
 have the file I published, open PowerShell in the folder with the zip and run
 
 ```
-Get-FileHash .\LostChapters-0.1.1.zip
+Get-FileHash .\LostChapters-0.1.2.zip
 ```
 
 It should show the SHA-256 in the notes of [the release](https://github.com/sonofskywalker3/Lost-Chapters/releases) you downloaded.
@@ -258,14 +259,15 @@ votes will help me decide what to try first.
 
 ## AI disclosure
 
-I design this and I'm testing it; the code is written with Claude Code (Anthropic) under my direction and checked
-with automated runs. These pages were written the same way. The project contains no game content: no maps, text,
-pictures, sound or code from any Final Fantasy game.
+I design and test this, and the code is written with Claude Code under my direction and checked with automated runs and my own
+playtesting. These pages were written the same way. I believe something created with AI is better than nothing, but please
+support creators doing the real work of lovingly creating mods by hand, which is something I don't have the time or skill
+to do. The project contains no game content: no maps, text, pictures, sound or code from any Final
+Fantasy game.
 
-No artwork ships with it. The pack's pictures are made on your computer, from your own game and ROM, by
-code in this repo. Some are copied as they are and some are changed, such as recoloured. As that code
-was written with AI, I count those changes as changed by AI. Every kind is listed, with the code that
-does it, in [ART-SOURCES.md](ART-SOURCES.md).
+No art ships with it and none is generated: the pictures are made on your PC from your own game and ROM, and
+AI-written code recolours or adapts some of them. Every kind is listed, with the code that does it, in
+[ART-SOURCES.md](ART-SOURCES.md).
 
 I use AI only for art I need and can't make myself. I'm not an artist, and this is a free project with
 no income, so I can't pay one. I would rather have a pixel artist's work. If you are an artist and would like to replace any of it, I'd be

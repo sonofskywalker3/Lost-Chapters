@@ -116,6 +116,8 @@ def chest_text(gba_dir: Path) -> dict[str, str]:
     out = {}
     for key, index in CHEST_LINES.items():
         line = soc_languages.page_text(rom[soc_languages.DIALOGUE][index], "en")
+        if not line.strip():
+            raise ValueError(f"{path}: dialogue 0x{index:X}, a chest's line, is empty")
         fill = gil if key == MSG_CHEST_GIL else ITEM_NAME
         out[key] = line.replace(soc_languages.ITEM_FIELD, fill)
     return out

@@ -22,6 +22,7 @@ import logging
 from pathlib import Path
 
 import numpy as np
+import soc_ids
 import soc_inputs
 from PIL import Image
 from soc_build import MASTER_DIR, ModWriter, add_rows, read_rows
@@ -135,7 +136,6 @@ def add(export: Path, mod: ModWriter, gba_dir: Path, game: Path) -> dict[int, in
     """The recoloured backgrounds; returns Dawn of Souls id -> new FF1 PR background id."""
     header, rows = read_rows(export / MASTER_DIR / "battle_background_asset.csv")
     by_id = {r[0]: r for r in rows}
-    next_id = max(int(r[0]) for r in rows) + 1
     new_rows, files, out = [], {}, {}
     for dos, base in RECOLOURS.items():
         # FF1 PR's id for an older Dawn of Souls background: + 1
@@ -154,11 +154,10 @@ def add(export: Path, mod: ModWriter, gba_dir: Path, game: Path) -> dict[int, in
         name = f"{FOLDER}/soc_bg_{dos:02x}.png"
         mod.extra_files[name] = buf.getvalue()
         row = list(base_row)
-        row[0] = str(next_id)
+        row[0] = str(soc_ids.own("battle_background_asset", dos))
         new_rows.append(row)
-        files[str(next_id)] = name
-        out[dos] = next_id
-        next_id += 1
+        files[row[0]] = name
+        out[dos] = int(row[0])
     add_rows(mod, export, "battle_background_asset", new_rows)
     mod.extra_files[FILE] = json.dumps(files, indent=1)
     log.info("backgrounds: %d Dawn of Souls backgrounds as recolours", len(out))

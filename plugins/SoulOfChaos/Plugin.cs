@@ -25,7 +25,7 @@ namespace SoulOfChaos;
 /// this plugin too, and it looks for the files themselves only where this plugin sends it, so that without
 /// it the game stays as it was (Core/PluginKeys.cs, Core/ModFolder.cs).
 /// </summary>
-[BepInPlugin(Guid, "Soul of Chaos", "0.1.1")]
+[BepInPlugin(Guid, "Soul of Chaos", "0.1.2")]
 // not a hard one: without Magicite the player is told what is missing, which needs this plugin loaded
 [BepInDependency(MagiciteGuid, BepInDependency.DependencyFlags.SoftDependency)]
 public sealed class Plugin : BasePlugin
@@ -169,6 +169,7 @@ public sealed class Plugin : BasePlugin
         Part("return points", harmony => ReturnPoints.Install(harmony, mod));
         Part("oasis return", harmony => OasisReturn.Install(harmony, mod));
         Part("migration", harmony => Migration.Install(harmony, mod));
+        Part("ids", harmony => Ids.Install(harmony, mod));
         Part("shops", harmony => Shops.Install(harmony, mod));
         Part("choices", harmony => Choices.Install(harmony, mod));
         Part("battles", harmony => Battles.Install(harmony, mod));
@@ -202,6 +203,9 @@ public sealed class Plugin : BasePlugin
         Part("doors", harmony => Doors.Install(harmony));
         Part("chests", harmony => Chests.Install(harmony));
         Part("chest lines", harmony => ChestLines.Install(harmony));
+        Part("places on the map", harmony => Places.Install(harmony, mod));
+        Part("numbers on the map", harmony => PlaceNumbers.Install(harmony));
+        Part("achievements", harmony => Achievements.Install(harmony));
         bool treatAsAbsent = Config.Bind("Testing", "TreatModSavesAsAbsent", false,
             "Test only: show the missing-Mod-Saves warning although Mod Saves is installed. Leave off.").Value;
         return Part(WarningPart, harmony => SaveWarning.Install(harmony, treatAsAbsent));

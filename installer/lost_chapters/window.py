@@ -16,7 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-from . import PROGRAM, operations, removing, state, words
+from . import PROGRAM, operations, packs, removing, state, words
 from .building import check_rom, needed_roms
 from .changes import stop_if
 from .finding import find_games
@@ -200,8 +200,9 @@ class Window(Layout):
         self.start("open the game", work, opened)
 
     def show_installed_choices(self) -> None:
-        """The languages of what is installed are ticked, so that an update keeps them."""
-        if self.session.game is None:
+        """The languages of what is installed are ticked, so that an update keeps them. Without boxes to tick,
+        ``state.languages_for`` keeps them."""
+        if self.session.game is None or not packs.OTHER_LANGUAGES_OFFERED:
             return
         for found in state.installed(self.session.game).values():
             for code in found.languages:
@@ -242,7 +243,9 @@ class Window(Layout):
         ]
 
     def chosen_languages(self, pack: Pack) -> tuple[str, ...]:
-        return tuple(c for c in pack.languages if self.languages[c].get())
+        ticked = tuple(c for c in pack.languages if self.languages[c].get())
+        game = self.session.game
+        return state.languages_for(game, pack, ticked) if game else ticked
 
     def refresh(self) -> None:
         self._show_game()
@@ -285,8 +288,10 @@ class Window(Layout):
                 self.pack_notes[key].set("Not installed")
                 self.pack_buttons[key].pack_forget()
                 continue
-            text = words.languages_text(pack, found.languages)
-            self.pack_notes[key].set(f"Installed: {found.version}, {text}")
+            text = f"Installed: {found.version}"
+            if words.tells_languages(found.languages):
+                text += f", {words.languages_text(pack, found.languages)}"
+            self.pack_notes[key].set(text)
             self.pack_buttons[key].pack(side="left", padx=(12, 0))
             go = "Update" if found.version != pack.version else "Install again"
         self.go.configure(text=go)

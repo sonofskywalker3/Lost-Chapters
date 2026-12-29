@@ -44,6 +44,7 @@ SCENARIO_FIRST, SCENARIO_LAST = 500, 723
 BEAVER_RIGHT_FIRST = 500  # + NPC (0-30): the beaver went to the right room
 ROUTE_FLAGS = (540, 541)  # Lifespring 0x99: the dancers' route ("via P2", "via P4")
 HAVE_FIRST = 550  # + event item index: the party holds it (kept across visits)
+IDS_FLAG = 598  # this save's items have the ids of soc_ids.py (set by the plugin)
 LAYOUT_FLAG = 599  # this save's mod flags are in this layout (set by the plugin)
 BOSS_FIRST = 600  # + the boss's number over all dungeons (0-14)
 SOC_FIRST = 620  # + n: Dawn of Souls' Soul of Chaos bank (n 0-12, the floor's own)
@@ -57,6 +58,8 @@ DRIFT_CUE_FLAG = (
 BEAVER_WALK = (
     663  # a beaver's walk to or from a room starts; the plugin clears it when done
 )
+# + dungeon: the party has been to its entrance (the bestiary's See Map opens a dungeon by it)
+VISITED_FLAGS = (664, 665, 666, 667)
 FLOOR_MARK_FIRST, FLOOR_MARK_BITS = 670, 8  # the floor the party is on (GBA map id)
 GONE_FIRST, GONE_SLOTS = 680, 32  # + NPC: gone this visit; then the task flags below
 TRIAL_DONE = GONE_FIRST + GONE_SLOTS  # 712: the dragon trial's quota met
@@ -78,24 +81,32 @@ VEHICLE_VARS = (7, 8, 3)
 
 # The mod's chest flags (TreasureFlag1), in the order chests are numbered: 300 first (the
 # Megalixir chest had it before the other dungeons were built); 400-407 are FF1PRAP's
-CHEST_FLAGS = (
+NUMBERED_CHEST_FLAGS = (
     *range(300, 400),
     *range(256, 300),
     *range(408, 500),
-    *range(521, 757),
+    *range(521, 551),
 )
-# a chest that runs an event instead of giving something (GBA map -> flag): from the block's end,
-# which the numbered chests never reach (soc_dungeon.place_chests checks). Set by the event when
+# a chest that runs an event instead of giving something (GBA map -> flag). Set by the event when
 # its battle is won, cleared by a new visit (plugin VisitLogic.ChestFlags)
-EVENT_CHEST_FLAGS = {0x96: CHEST_FLAGS[-1]}  # Gilgamesh's
+EVENT_CHEST_FLAGS = {0x96: 756}  # Gilgamesh's
+CHEST_FLAGS = (*NUMBERED_CHEST_FLAGS, *EVENT_CHEST_FLAGS.values())
+# The flags above are the current visit's: a new one fills the chests again. A second bit for each
+# chest says that the player has ever opened it, and nothing clears it (plugin Core/PlaceLogic.cs).
+# Treasure bits, not scenario ones: the bestiary's own save gathers the scenario bits of all saves.
+OPENED_BITS = (*range(551, 756), *range(765, FLAG_BITS))
+# chest flag -> its bit; the event's first, so that more numbered chests would only add to the end
+OPENED_FLAGS = dict(
+    zip((*EVENT_CHEST_FLAGS.values(), *NUMBERED_CHEST_FLAGS), OPENED_BITS, strict=False)
+)
 # the task stage it stands in: in the others the floor's start-up takes its event, and with it
 # the chest, away (bare floor the party walks over; seen in Dawn of Souls 2026-12-22)
 EVENT_CHEST_STAGE = {0x96: 1}
 
 # The layout before 2026-11-30: old scenario bit = new + OLD_SHIFT; old chest flags from 513 on
-# are new - 8 (the eight bits 513-520 are the game's)
+# are new - 8 (the eight bits 513-520 are the game's); 542 is the last a chest can have had
 OLD_SHIFT = 300
-OLD_CHEST_FIRST, OLD_CHEST_END, CHEST_SKIP = 513, 700, 8
+OLD_CHEST_FIRST, OLD_CHEST_END, CHEST_SKIP = 513, 543, 8
 # Old bits that are also the game's world-map place flags (ScenarioFlag4 133-159)
 PLACE_FLAGS = range(901, 928)
 
@@ -209,7 +220,7 @@ def _json_flags(path: Path) -> set[tuple[str, int]]:
 # The plugin's data files (the mod folder's top) and their keys that hold flag bits, besides any
 # key with "flag" in its name; "chest" in a key means treasure bits, else scenario. ``migration``
 # holds the old layout on purpose.
-PLUGIN_DATA = ("visits.json", "items.json")
+PLUGIN_DATA = ("visits.json", "items.json", "ids.json")
 PLUGIN_FLAG_KEYS = frozenset({"hp_to_1", "mp_to_0", "gone_first", "right_first"})
 NOT_FLAGS = frozenset({"migration"})
 
@@ -272,7 +283,7 @@ def clashes(game: dict[str, set[int]], mod: dict[str, set[int]]) -> list[str]:
     bit its files name outside its blocks (other than the story flags it reads)."""
     own = {
         SCENARIO: set(range(SCENARIO_FIRST, SCENARIO_LAST + 1)),
-        TREASURE: set(CHEST_FLAGS),
+        TREASURE: {*CHEST_FLAGS, *OPENED_FLAGS.values()},
     }
     out = []
     for kind in (SCENARIO, TREASURE):

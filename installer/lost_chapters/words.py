@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import packs
 from .packs import Game, Pack, RomNeed
 
 if TYPE_CHECKING:
@@ -18,12 +19,13 @@ ABOUT = (
     "It builds the mod on this PC from your own game and your own ROM; it contains neither."
 )
 STEAM_WARNING = (
-    "This is the Steam version. I only own these games on the Microsoft Store, so this has never been tested on "
-    "Steam. It is made to work there, but something may not. Your Steam saves are copied to a safe place first."
+    "This is the Steam version. I only own these games on the Microsoft Store and can't test on Steam myself. One "
+    "player has run version 0.1.0 on Steam, as far as the entrance of the first dungeon; past that I know nothing yet. "
+    "Your Steam saves are copied to a safe place first."
 )
-STEAM_ACCEPT = "I understand that it was never tested on Steam. Install it anyway."
+STEAM_ACCEPT = "I understand that it is hardly tested on Steam. Install it anyway."
 STEAM_NOT_ACCEPTED = (
-    "This is the Steam version, on which the mod was never tested. Tick the box under the game's name first if "
+    "This is the Steam version, on which the mod is hardly tested. Tick the box under the game's name first if "
     f"you want to try it. {NOTHING_CHANGED}"
 )
 STEAM_AFTER = (
@@ -46,6 +48,10 @@ LICENCES = (
 NOT_PROVEN = "(test build, not proven in the game yet)"
 ALREADY_OPEN = "Lost Chapters is already open. Use that window, or close it first. Two at once could damage the game."
 GAME_CHANGED = f"The game was updated while the mod was being built. Please start again. {NOTHING_CHANGED}"
+CONSOLE_OFF = (
+    "The mod loader's black text window is switched off in this game. If you want to see it, set Enabled = true under "
+    "[Logging.Console] in BepInEx\\config\\BepInEx.cfg. This program does not change it again."
+)
 NOTHING_INSTALLED = "This program has put nothing in this game."
 ALL_GOOD = "Every file is in place. Nothing needed repair."
 
@@ -61,7 +67,7 @@ SAVES_NORMAL_WHY = (
     "cannot open a save that needs it. On this PC a second small plugin, Save Rescue, opens such a save outside "
     "the mod's dungeons and without its items; a console has no such help."
 )
-SAVES_STEAM = "Mod Saves was never tested on Steam, and saves kept apart are probably not in Steam Cloud."
+SAVES_STEAM = "I can't test Mod Saves on Steam, and saves kept apart are probably not in Steam Cloud."
 SAVES_CHOOSE = "Please choose first where saves should go while the mod is installed."
 SAVES_THERE = (
     "Mod Saves is installed: saves made with mods are kept apart from your normal ones."
@@ -103,6 +109,11 @@ def languages_text(pack: Pack, languages: Iterable[str]) -> str:
     return join(["English", *(pack.languages[c][0] for c in languages)])
 
 
+def tells_languages(languages: Iterable[str]) -> bool:
+    """Whether the player hears about languages: while none are offered, only one who has some."""
+    return packs.OTHER_LANGUAGES_OFFERED or bool(tuple(languages))
+
+
 # --- why it cannot be done --------------------------------------------------------------------------------
 
 
@@ -133,7 +144,14 @@ def no_room(game: GameFolder) -> str:
 
 def rom_problem(need: RomNeed, problem: str, languages: list[str], always: bool) -> str:
     why = "It is always needed" if always else f"It is needed for {join(languages)}"
-    other = "" if always else f", or untick {join(languages)}"
+    if always:
+        other = ""
+    elif packs.OTHER_LANGUAGES_OFFERED:
+        other = f", or untick {join(languages)}"
+    else:  # it is there already, and there is no box to untick
+        other = (
+            ", or remove the mod first and install it again to have it in English only"
+        )
     return (
         f"The {need.label}: {problem}\n\n{why}. Choose your own copy of {need.title}{other}. "
         f"{NOTHING_CHANGED}"
@@ -190,7 +208,11 @@ def unexpected(error: BaseException) -> str:
 
 
 def installed(
-    pack: Pack, before: str | None, languages: tuple[str, ...], reused: bool
+    pack: Pack,
+    before: str | None,
+    languages: tuple[str, ...],
+    reused: bool,
+    loader_ready: bool,
 ) -> str:
     if before is None:
         what = "is installed"
@@ -198,10 +220,20 @@ def installed(
         what = "is installed again" if not reused else "is up to date"
     else:
         what = f"is updated from {before}"
-    return f"{pack.title} {pack.version} {what}. Its text is in {languages_text(pack, languages)}.\n\n{FIRST_START}"
+    text = f"{pack.title} {pack.version} {what}."
+    if tells_languages(languages):
+        text += f" Its text is in {languages_text(pack, languages)}."
+    return text if loader_ready else f"{text}\n\n{FIRST_START}"
 
 
-def repaired(before: dict[str, dict[str, list[str]]], outdated: list[str]) -> str:
+def repaired(
+    before: dict[str, dict[str, list[str]]], outdated: list[str], console_off: bool
+) -> str:
+    text = what_repaired(before, outdated)
+    return f"{text}\n\n{CONSOLE_OFF}" if console_off else text
+
+
+def what_repaired(before: dict[str, dict[str, list[str]]], outdated: list[str]) -> str:
     count = sum(len(n) for parts in before.values() for n in parts.values())
     if count:
         return f"Repaired: {count} file{'s were' if count > 1 else ' was'} missing or changed."

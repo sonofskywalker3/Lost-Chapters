@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import soc_ids
 import soc_inputs
 from soc_modwriter import (  # noqa: F401 (re-exported: the builders import these from here)
     FILES_FOLDER,
@@ -274,6 +275,8 @@ def main(argv: list[str] | None = None) -> int:
         p.error("soc needs --gba and --game")
     inputs = soc_inputs.Inputs(a.export, a.gba, a.game, a.ff4)
     mod = ModWriter(a.out, inside=FILES_FOLDER)
+    if a.what == "soc":
+        mod.outside = soc_ids.outside
     languages.apply(p, a, mod)
     try:
         if a.what == "clone":

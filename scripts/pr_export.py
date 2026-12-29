@@ -28,7 +28,7 @@ import fnmatch
 import json
 import logging
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -211,8 +211,13 @@ def index_file(folder: Path) -> tuple[str, bytes]:
 
 
 def export(
-    game: Path, out: Path, patterns: Iterable[str], sprites: bool = False
+    game: Path,
+    out: Path,
+    patterns: Iterable[str],
+    sprites: bool = False,
+    tell: Callable[[int, int], None] | None = None,
 ) -> dict[str, dict[str, int]]:
+    """``tell`` hears (groups done, groups in all) before each group; what it raises ends the export."""
     folder = bundles_dir(game)
     name, body = index_file(folder)
     index = parse_index(body.decode("utf-8"))
@@ -220,7 +225,10 @@ def export(
     index_copy.parent.mkdir(parents=True, exist_ok=True)
     index_copy.write_bytes(body)
     report: dict[str, dict[str, int]] = {}
-    for group in choose_groups(index, patterns):
+    groups = choose_groups(index, patterns)
+    for done, group in enumerate(groups):
+        if tell:
+            tell(done, len(groups))
         bundle = bundle_file(folder, group)
         if bundle is None:
             log.warning("%s: no bundle in the game", group)

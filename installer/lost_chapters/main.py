@@ -1,8 +1,8 @@
 """Starts the window; or does one thing without it (``--do``), which the checks of the finished program use.
 
 LostChapters.exe
-LostChapters.exe --do install --game <folder> --rom <USA ROM> [--languages de,ja --eu-rom .. --jp-rom ..]
-                 --mod-saves yes|no [--accept-untested] --result <file>
+LostChapters.exe --do install --game <folder> --rom <USA ROM> --mod-saves yes|no
+                 [--accept-untested] --result <file>
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from . import offline, operations, removing, state, words
+from . import offline, operations, packs, removing, state, words
 from .building import RUN_SCRIPT, run_script
 from .changes import stop_if
 from .gamefiles import InstallError
@@ -38,13 +38,18 @@ YES, NO = "yes", "no"
 
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="LostChapters")
+
+    def language_help(text: str) -> str:
+        return text if packs.OTHER_LANGUAGES_OFFERED else argparse.SUPPRESS
+
     ap.add_argument("--do", choices=ACTIONS, help="do this without a window")
     ap.add_argument("--game", type=Path, help="the game's folder")
     ap.add_argument("--pack", choices=PACKS, default=next(iter(PACKS)))
     ap.add_argument("--rom", type=Path, help=USA.title)
-    ap.add_argument("--eu-rom", type=Path, help=EUROPE.title)
-    ap.add_argument("--jp-rom", type=Path, help=JAPAN.title)
-    ap.add_argument("--languages", default="", help="de,fr,it,es,ja or all")
+    ap.add_argument("--eu-rom", type=Path, help=language_help(EUROPE.title))
+    ap.add_argument("--jp-rom", type=Path, help=language_help(JAPAN.title))
+    codes = language_help("de,fr,it,es,ja or all")
+    ap.add_argument("--languages", default="", help=codes)
     ap.add_argument("--mod-saves", choices=(YES, NO), help="keep modded saves apart")
     ap.add_argument("--accept-untested", action="store_true", help="a Steam copy")
     ap.add_argument("--also-rescue", action="store_true", help="remove-everything")

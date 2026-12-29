@@ -13,6 +13,12 @@ stream starts with the byte 0x10, which no type word does.
 
 Small monsters are 4x4 tiles, large ones 6x6, the Fiends 14x12 and the guest bosses 14x15.
 Monsters that differ only in colour share the art and arrangement blocks.
+
+The shadow on the ground is drawn into the tiles as colour 1 of a palette row, which every monster keeps
+for it. FF1 PR, which keeps the shadow in a picture of its own, shows as much: where it did not redraw a monster
+(the goblins, Bigeyes, Evil Eye, the minotaurs, weretigers, air elementals and horses) its picture is this
+one without colour 1, pixel for pixel. Three drawings use colour 1 for a few pixels of the body as well; FF1 PR
+shows those too, and ``BODY_DOTS`` has them.
 """
 
 from __future__ import annotations
@@ -38,6 +44,15 @@ MIRROR_X = 0x0400
 MIRROR_Y = 0x0800
 PALETTE_SHIFT = 12
 MAX_TILES_PER_SIDE = 32  # nothing in the game is larger than 14x15
+CLEAR, SHADOW = 0, 1  # colours of every palette row
+# a drawing's first monster -> pixels (x, y) of colour 1 that are its body
+BODY_DOTS: dict[int, frozenset[tuple[int, int]]] = {
+    2: frozenset({(11, 4), (8, 5)}),  # the wolves' tail
+    17: frozenset(
+        {(17, 17), (19, 19), (20, 19), (23, 20), (24, 20), (27, 21)}
+    ),  # the sharks' mouth
+    33: frozenset({(22, 19)}),  # the scorpions' claw
+}
 
 
 @dataclass(frozen=True)
@@ -77,8 +92,19 @@ def read_block(rom: Rom, offset: int, expected_type: int) -> tuple[int, bytes]:
     return count, block.data[start + BLOCK_HEADER_BYTES :]
 
 
-def render_sprite(rom: Rom, blocks: SpriteBlocks) -> gfx.Canvas:
-    """Draw one monster at native size with a transparent background."""
+def body_dots(rom: Rom, blocks: SpriteBlocks) -> frozenset[tuple[int, int]]:
+    """``BODY_DOTS`` of the drawing these blocks show."""
+    return next(
+        (d for m, d in BODY_DOTS.items() if sprite_blocks(rom, m).art == blocks.art),
+        frozenset(),
+    )
+
+
+def render_sprite(
+    rom: Rom, blocks: SpriteBlocks, keep: frozenset[tuple[int, int]] | None = None
+) -> gfx.Canvas:
+    """Draw one monster at native size with a transparent background; with ``keep``, without its
+    shadow, but for those pixels."""
     tile_count, art = read_block(rom, blocks.art, BLOCK_ART)
     colour_count, palette_data = read_block(rom, blocks.palette, BLOCK_PALETTE)
     cell_count, arrangement = read_block(rom, blocks.arrangement, BLOCK_ARRANGEMENT)
@@ -110,9 +136,18 @@ def render_sprite(rom: Rom, blocks: SpriteBlocks) -> gfx.Canvas:
             )
         pixels = gfx.decode_tile_4bpp(art, tile * gfx.BYTES_PER_4BPP_TILE)
         pixels = gfx.flip_tile(pixels, bool(entry & MIRROR_X), bool(entry & MIRROR_Y))
+        left, top = index % width * gfx.TILE_SIZE, index // width * gfx.TILE_SIZE
+        if keep is not None:
+            pixels = [
+                CLEAR
+                if colour == SHADOW
+                and (left + n % gfx.TILE_SIZE, top + n // gfx.TILE_SIZE) not in keep
+                else colour
+                for n, colour in enumerate(pixels)
+            ]
         canvas.put_tile(
-            index % width * gfx.TILE_SIZE,
-            index // width * gfx.TILE_SIZE,
+            left,
+            top,
             pixels,
             rows[row],
         )

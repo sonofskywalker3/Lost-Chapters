@@ -26,8 +26,10 @@ from pathlib import Path
 from typing import Any
 
 import soc_content
+import soc_ids
 import soc_inputs
 import soc_resist
+import soc_thumbnails
 from PIL import Image
 from soc_build import MASTER_DIR, ModWriter, add_rows, add_text
 
@@ -51,7 +53,6 @@ CHECKED = {
     "crit_rate": "critical_rate",
     "drop_chance": "drop_rate",
 }
-ASSET_BASE = 2000  # monster_asset id = this + GBA monster id
 IMAGE_RES = "Assets/GameAssets/Serial/Res/Battle/Monster"
 AI_GROUP, AI_RES = "monster_ai", "Assets/GameAssets/Serial/Res/Battle/MonsterAI"
 ATTACK_ABILITY = 1  # the PR's "Attack"
@@ -127,7 +128,6 @@ class Game:
     new_abilities: dict[int, str] = field(default_factory=dict)
     # species_group: the set of species ids of each group id; rows the build adds
     species_groups: dict[frozenset[int], str] = field(default_factory=dict)
-    species_rows: int = 0  # the game's last species_group row id
     new_species_rows: list[list[str]] = field(default_factory=list)
 
     def note(self, monster: str, why: str) -> None:
@@ -169,11 +169,13 @@ def species_group(game: Game, families: Any) -> str:
     if not wanted:
         return NO_SPECIES
     if wanted not in game.species_groups:
-        group = str(max((int(g) for g in game.species_groups.values()), default=0) + 1)
+        rows = game.new_species_rows
+        made = len({r[1] for r in rows})
+        group = str(soc_ids.first("species_group.group_id") + made)
         game.species_groups[wanted] = group
-        next_row = len(game.new_species_rows) + game.species_rows
-        for k, sp in enumerate(sorted(wanted)):
-            game.new_species_rows.append([str(next_row + k + 1), group, str(sp)])
+        for sp in sorted(wanted):
+            row_id = soc_ids.first("species_group") + len(rows)
+            rows.append([str(row_id), group, str(sp)])
     return game.species_groups[wanted]
 
 
@@ -221,7 +223,7 @@ def monster_row(
     row["boss"] = BOSS_COLUMN_VALUE if new["size"] == BOSS_SIZE else NOT_BOSS
     row["attack_plus"], row["attack_attribute"] = status_attack(new)
     row["attack_plus_group"] = "0"
-    row["monster_asset_id"] = str(ASSET_BASE + new["id"])
+    row["monster_asset_id"] = str(soc_ids.own("monster_asset", new["id"]))
     row["script_id"] = str(script_id)
     row["drop_content_id1"], row["drop_content_id1_value"] = "0", "0"
     if new["drop_type"] != NO_DROP:
@@ -433,6 +435,11 @@ def no_shadow(size: tuple[int, int]) -> Image.Image:
     return Image.new("RGBA", size, (0, 0, 0, 0))
 
 
+def body(g: dict[str, Any]) -> str:
+    """The ROM's sprite without its shadow (``legacy.ff1.sprites``), in the extract."""
+    return f"sprites/bodies/{g['id']:02x}.png"
+
+
 def load(export: Path, gba_dir: Path) -> Game:
     master = export / MASTER_DIR
     with (master / "monster.csv").open(encoding="utf-8", newline="") as f:
@@ -459,13 +466,7 @@ def load(export: Path, gba_dir: Path) -> Game:
     for r in species:
         members.setdefault(r["group_id"], set()).add(int(r["species_id"]))
     game.species_groups = {frozenset(v): k for k, v in members.items()}
-    game.species_rows = max((int(r["id"]) for r in species), default=0)
     return game
-
-
-def pr_monster_id(game: Game, gba_id: int) -> int:
-    """New monsters follow the PR's own ids in GBA order."""
-    return max(int(r["id"]) for r in game.rows) + 1 + (gba_id - FIRST_NEW)
 
 
 def add_all(
@@ -480,18 +481,16 @@ def add_all(
 
     game = load(export, gba_dir)
     soc_abilities.add_all(game, export, mod)
-    master = export / MASTER_DIR
-    with (master / "monster_ai_script.csv").open(encoding="utf-8", newline="") as f:
-        next_script = max(int(r["id"]) for r in csv.DictReader(f)) + 1
     ids: dict[int, int] = {}
     rows, assets, scripts, text = [], [], [], {}
     for g in game.gba[FIRST_NEW:]:
-        pr_id = pr_monster_id(game, g["id"])
+        pr_id = soc_ids.own("monster", g["id"])
+        script_id = soc_ids.own("monster_ai_script", g["id"])
         ids[g["id"]] = pr_id
         script_name = f"sc_ai_soc_{g['id']:03d}"
-        row = monster_row(game, g, pr_id, contents, next_script, resist)
+        row = monster_row(game, g, pr_id, contents, script_id, resist)
         rows.append([row[h] for h in game.header])
-        scripts.append([str(next_script), script_name])
+        scripts.append([str(script_id), script_name])
         acts, rates = act_table(game, g)
         mod.put_json(
             AI_GROUP,
@@ -499,14 +498,13 @@ def add_all(
             ai_script(g["name"], acts, rates),
             script_name,
         )
-        next_script += 1
         group = group_name(g["id"])
-        assets.append([str(ASSET_BASE + g["id"]), group, "c00", "0", "0", "0", "0"])
+        asset_id = soc_ids.own("monster_asset", g["id"])
+        assets.append([str(asset_id), group, "c00", "0", "0", "0", "0"])
         add_image(mod, gba_dir / g["sprite"], group)
+        soc_thumbnails.add(mod, gba_dir / body(g), group, "c00", g["id"])
         text[name_key(g["id"])] = g["name"]
-    copies, copy_rows, copy_scripts = add_copies(
-        game, mod, contents, resist, max(ids.values()) + 1, next_script
-    )
+    copies, copy_rows, copy_scripts = add_copies(game, mod, contents, resist)
     rows += copy_rows
     scripts += copy_scripts
     # a copy's defeats count for its base monster's bestiary entry (plugin Battles.cs)
@@ -586,8 +584,6 @@ def add_copies(
     mod: ModWriter,
     contents: soc_content.Contents,
     resist: soc_resist.Resist,
-    first_id: int,
-    next_script: int,
 ) -> tuple[dict[int, int], list[list[str]], list[list[str]]]:
     """The base monsters' copies (REUSED_BASE): GBA monster id -> the copy's PR id, their monster
     rows and their AI scripts' rows."""
@@ -596,12 +592,13 @@ def add_copies(
     for g in game.gba[:FIRST_NEW]:
         if g["name"] not in REUSED_BASE:
             continue
-        pr_id = first_id + len(ids)
+        pr_id = soc_ids.own("monster", g["id"])
+        script_id = soc_ids.own("monster_ai_script", g["id"])
         ids[g["id"]] = pr_id
         script_name = f"sc_ai_soc_base_{g['id']:03d}"
-        row = base_copy(game, g, pr_id, contents, next_script, resist)
+        row = base_copy(game, g, pr_id, contents, script_id, resist)
         rows.append([row[h] for h in game.header])
-        scripts.append([str(next_script), script_name])
+        scripts.append([str(script_id), script_name])
         acts, rates = act_table(game, g)
         mod.put_json(
             AI_GROUP,
@@ -609,7 +606,6 @@ def add_copies(
             ai_script(g["name"], acts, rates),
             script_name,
         )
-        next_script += 1
     return ids, rows, scripts
 
 

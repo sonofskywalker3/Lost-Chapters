@@ -19,6 +19,7 @@ import dataclasses
 import json
 import logging
 from collections import Counter
+from collections.abc import Container
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,8 @@ import soc_event_kinds
 import soc_events
 import soc_flags
 import soc_floor
+import soc_habitat_cmp
+import soc_ids
 import soc_inns
 import soc_inputs
 import soc_kaipo
@@ -47,11 +50,13 @@ import soc_moods
 import soc_newlooks
 import soc_newtiles
 import soc_npcs
+import soc_oldids
 import soc_poses
 import soc_recolour
 import soc_resist
 import soc_romfloor
 import soc_roomdoors
+import soc_see_map
 import soc_shops
 import soc_sky
 import soc_spins
@@ -785,7 +790,7 @@ def ways_out(p: Planned, the_plan: Plan) -> list[soc_floor.Door]:
 
 # Events whose region gates the door on its cell: the event ends by running it (0x4C), so the
 # door is built into the event as a ChangeMap and left off the cell. 0x13CC: the boss floors'
-# way-out pads. (A task floor's stairs join
+# pads that offer the way out. (A task floor's stairs join
 # this set once its task is built, so no floor becomes a dead end.)
 # 0x13CC the boss floors' surface pads; 0x242C-0x242E Lifespring 0xA1's three stairs, of which
 # only the one whose Soul of Chaos flag (0, 1, 2) is set works; 0x23C7 Toy Town's stairs on 0xD1,
@@ -1438,6 +1443,7 @@ def build_map(
             soc_npcs.FLOOR_FLAGS,
         )
     if p.floor == 0:  # the entrance: shut until the dungeon's fiend is beaten
+        entry += (soc_flags.VISITED_FLAGS[p.dungeon.index],)
         tpl = soc_events.locked_door_template(export)
         first = soc_floor._Placer(entity).next_id
         cells = lock_cells(gba, p.dungeon)
@@ -2010,7 +2016,7 @@ def group_maps(export: Path, group: str) -> list[tuple[dict[str, Any], dict[str,
 
 # Treasure flags (TreasureFlag1) for Soul of Chaos chests, in the order chests are numbered
 # (soc_flags: clear of every bit FF1 PR uses)
-CHEST_FLAGS = soc_flags.CHEST_FLAGS
+CHEST_FLAGS = soc_flags.NUMBERED_CHEST_FLAGS
 # FF1 PR's choice window's Yes and No (system text) -> Dawn of Souls' Right / Left (0x63 mode 1)
 RIGHT_LEFT_WORDS = {"MSG_SYSTEM_003": "Right", "MSG_SYSTEM_004": "Left"}
 
@@ -2050,8 +2056,8 @@ def place_chests(
     out: dict[int, list[soc_floor.Chest]] = {}
     for gba_id in sorted(records):
         for x, y, c, in_tiles in records[gba_id]:
-            flag = next(flags)
-            if flag in soc_flags.EVENT_CHEST_FLAGS.values():
+            flag = next(flags, None)
+            if flag is None:
                 raise ValueError(f"map {gba_id:02x}: out of chest flags")
             got = contents.lookup(c)
             if got is not None:
@@ -2320,13 +2326,15 @@ def add_world_doors(
     export: Path, mod: ModWriter, the_plan: Plan, dungeons: tuple[Dungeon, ...]
 ) -> None:
     """Each dungeon's door on the world map, drawn and passable like its lookalike, and the
-    point its exits lead back to."""
+    point its exits lead back to; the door's picture on the bestiary's copies of the world too."""
     base = soc_tilesets.res(export, WORLD_GROUP) / WORLD_MAP
     asset = f"{soc_tilesets.MAP_RES}/{WORLD_MAP}/{WORLD_MAP}"
     world = _read(base / "entity_default.json")
     files = {name: _read(base / f"{name}.json") for name in WORLD_LAYERS}
+    doors = []
     for d in dungeons:
         door, arrival = world_door(the_plan, d)
+        doors.append(door)
         entrance = the_plan.sequence[d.index][0]
         if the_plan.maps[entrance].spec is None:
             raise ValueError(f"{d.name}: its entrance is not built")
@@ -2349,6 +2357,7 @@ def add_world_doors(
     )
     for name, data in files.items():
         mod.put_json(WORLD_GROUP, f"{asset}/{name}", data, f"{WORLD_MAP}/{name}")
+    soc_see_map.add_doors(export, mod, files["tilemap"], doors)
 
 
 def build(
@@ -2530,7 +2539,7 @@ def build(
             export, mod, p, the_plan, fallback, chests.get(gba_id, [])
         )
     add_world_doors(export, mod, the_plan, dungeons)
-    add_bestiary(export, gba_dir, mod, the_plan, dungeons, built, parties)
+    map_places = add_bestiary(export, gba_dir, mod, the_plan, dungeons, built, parties)
     write_wipeout_table(mod, the_plan)
     import soc_visits
 
@@ -2546,6 +2555,7 @@ def build(
         parties,
         built.monsters,
     )
+    visits |= map_places  # the dungeons on the map on the field (Places.cs)
     # event battles whose counts Dawn of Souls rolls: a party drawn per battle (Visits.cs)
     visits["draws"] = parties.draws
     visits["picks"] = [
@@ -2695,6 +2705,8 @@ def build(
         if entry is not None
     ]
     mod.extra_files[soc_visits.VISITS_FILE] = json.dumps(visits, indent=1)
+    moved = soc_oldids.plan(mod.tables["content"][1], mod.tables["monster"][1])
+    mod.extra_files[soc_oldids.FILE] = json.dumps(moved, indent=1)
     mod.checks.append(
         lambda out: soc_flags.clashes(
             soc_flags.game_flags(export), soc_flags.mod_flags(out, export)
@@ -2781,6 +2793,7 @@ def build(
     want = files_wanted(export, gba_dir, the_plan)
     mod.checks.append(lambda out: soc_counts.check(out, want))
     mod.checks.append(lambda out: soc_counts.loose_objects(out, export))
+    mod.checks.append(lambda out: soc_habitat_cmp.problems(out, export))
     return built
 
 
@@ -2797,7 +2810,11 @@ def files_wanted(export: Path, gba_dir: Path, the_plan: Plan) -> dict[str, int]:
         groups.add(soc_world.SCENE_GROUP)
         numbers.add(soc_world.SCENE_MAP)
     return soc_counts.wanted(
-        export, gba_dir, len(numbers), worlds, len(groups | {WORLD_GROUP})
+        export,
+        gba_dir,
+        len(numbers),
+        worlds,
+        len(groups | {WORLD_GROUP, soc_see_map.GROUP}),
     )
 
 
@@ -2822,9 +2839,11 @@ def monster_dungeons(
     gba_dir: Path,
     the_plan: Plan,
     dungeons: tuple[Dungeon, ...],
+    rolling: Container[int],
 ) -> dict[int, set[int]]:
     """GBA monster -> the dungeons (index) it is met in on Dawn of Souls: every depth's tables
-    (not only the maps the fixed order builds), the bosses and the events' battles"""
+    (not only the maps the fixed order builds), the bosses and the events' battles. ``rolling``: the
+    GBA maps where a step can start a battle; the tables name others too, whose rate is 0."""
     enc = _read(gba_dir / "encounters.json")
     formations = _read(gba_dir / "formations.json")
     slots = {b["battle"]: b["formation"] for b in enc["event_battles"]}
@@ -2834,12 +2853,17 @@ def monster_dungeons(
         fs = by_dungeon.setdefault(d["dungeon"], set())
         for f in d["floors"]:
             for m in f.get("maps") or []:
+                if m["map"] not in rolling:
+                    continue
                 fs.update(m.get("formations") or [])
                 # the small worlds' sea (Hellfire 0x95, 0xD2, 0xD3): one tier
                 for tier in enc["tables"].get(sea_of.get(m["map"], ""), []):
                     fs.update(tier)
     for p in the_plan.maps.values():
         fs = by_dungeon.setdefault(p.dungeon.index, set())
+        if p.gba_id == soc_trial.TRIAL_MAP:  # drawn by the trial, not named by an event
+            trial = _read(gba_dir / "dungeons.json").get("dragon_trial", {})
+            fs.update(trial.get("dragon_formations", ()))
         for b in p.bosses:
             fs.update(b.formations)
         for n in p.gba["npcs"] + p.gba["triggers"]:
@@ -2867,9 +2891,12 @@ def add_bestiary(
     dungeons: tuple[Dungeon, ...],
     built: Built,
     parties: soc_encounters.Builder,
-) -> None:
-    """Bestiary entries for the new monsters, in Dawn of Souls' order (its entries 129-195)."""
+) -> dict[str, dict[str, int]]:
+    """Bestiary entries for the new monsters, in Dawn of Souls' order (its entries 129-195), the
+    dungeons added to the entries of the game's own monsters met in them, and the dungeons opened to
+    See Map once visited. Returns what visits.json is to say of the dungeons' places."""
     import soc_bestiary
+    import soc_places
 
     col = {h: i for i, h in enumerate(parties.header)}
     background: dict[int, int] = {}
@@ -2879,20 +2906,22 @@ def add_bestiary(
                 int(row[col[f"monster{n}"]]),
                 int(row[col["battle_background_asset_id"]]),
             )
-    lives = monster_dungeons(gba_dir, the_plan, dungeons)
-    by_index = {d.index: d for d in dungeons}
+    lives = monster_dungeons(gba_dir, the_plan, dungeons, parties.step_rates)
+    doors = {
+        d.index: (d.area_id, *world_door(the_plan, d)[0])
+        for d in dungeons
+        if the_plan.maps[the_plan.sequence[d.index][0]].spec is not None
+    }
+
+    def places_of(gba_id: int) -> tuple[tuple[int, int, int], ...]:
+        return tuple(doors[i] for i in sorted(lives.get(gba_id, ())) if i in doors)
+
     entries = []
     gba_monsters = {m["id"]: m for m in _monster_records(gba_dir)}
     for gba_id, pr_id in sorted(built.monsters.items()):
         if gba_id < soc_monsters.FIRST_NEW:
             continue  # a copy of a base monster counts for the base game's own entry
-        places = []
-        for index in sorted(lives.get(gba_id, ())):
-            d = by_index[index]
-            if the_plan.maps[the_plan.sequence[d.index][0]].spec is None:
-                continue
-            door, _ = world_door(the_plan, d)
-            places.append((d.area_id, *door))
+        places = places_of(gba_id)
         if not places:
             log.info("bestiary: %d (PR %d) is met on no built dungeon", gba_id, pr_id)
         # Dawn of Souls' own bestiary background for it (FF1 PR's closest where it has none),
@@ -2901,8 +2930,21 @@ def add_bestiary(
             gba_monsters.get(gba_id, {}).get("bestiary_background"),
             background.get(pr_id, 1),
         )
-        entries.append(soc_bestiary.Entry(pr_id, shown, tuple(places)))
-    log.info("bestiary: %d entries", soc_bestiary.add_all(export, mod, entries))
+        entries.append(soc_bestiary.Entry(pr_id, shown, places))
+    base = {
+        gba_id + 1: places_of(gba_id)
+        for gba_id in lives
+        if gba_id < soc_monsters.FIRST_NEW and places_of(gba_id)
+    }
+    soc_bestiary.add_all(export, mod, entries, base)
+    log.info(
+        "bestiary: %d entries, %d of the game's own with a new dungeon",
+        len(entries),
+        len(base),
+    )
+    return soc_places.add_all(
+        export, mod, [(i, area, (x, y)) for i, (area, x, y) in sorted(doors.items())]
+    )
 
 
 SEAL_SET = "ev_soc_seal_{n:02d}"
@@ -2929,8 +2971,7 @@ def add_bosses(
 ) -> None:
     """Each boss floor's battles, scripts and text; its entity sets are made with its map."""
     formations = _read(gba_dir / "formations.json")
-    with (export / MASTER_DIR / "script.csv").open(encoding="utf-8", newline="") as f:
-        next_script = max(int(r["id"]) for r in csv.DictReader(f)) + 1
+    next_script = soc_ids.first("script", "boss")
     sets, base_parties = _sets_and_parties(export)
     rows, text = [], {}
     for g in sorted(the_plan.maps):
@@ -3256,9 +3297,6 @@ SCRIPT_IDS: dict[str, int] = {}  # event script name -> its script table id (thi
 TRIAL_PARTIES: dict[
     int, int
 ] = {}  # the dragon trial's formation -> PR party (this build)
-EVENT_SCRIPT_GAP = (
-    100  # event scripts' ids start this far after the game's (bosses before)
-)
 
 
 def add_npcs(
@@ -3292,10 +3330,7 @@ def add_npcs(
     item_contents = (
         soc_items.event_item_contents(gba_dir, contents) if contents is not None else {}
     )
-    with (export / MASTER_DIR / "script.csv").open(encoding="utf-8", newline="") as f:
-        next_script = (
-            max(int(r["id"]) for r in csv.DictReader(f)) + 1 + EVENT_SCRIPT_GAP
-        )
+    next_script = soc_ids.first("script", "event")
     sets, base_parties = _sets_and_parties(export)
     deals = _read(gba_dir / "dungeons.json").get("npc_deals")
     trade_records = _read(gba_dir / "event_items.json")["trade_records"]

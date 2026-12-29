@@ -173,6 +173,9 @@ def test_sprite_render_uses_palette_row_and_mirror(compress: bool) -> None:
     assert picture.getpixel((1, 0)) == (0, 255, 0, 255)
     assert picture.getpixel((15, 0)) == (255, 0, 0, 255)
     assert picture.getpixel((5, 5))[3] == 0
+    # without its shadow: colour 1 goes, but for a pixel named as the body's
+    body = sprites.render_sprite(rom, blocks, frozenset({(15, 0)})).image
+    assert [body.getpixel((x, 0))[3] for x in (0, 1, 14, 15)] == [0, 255, 255, 255]
 
 
 def test_a_weapons_pictures_are_cut_to_what_they_show_with_the_objects_mirrored() -> (

@@ -245,7 +245,8 @@ def write_dungeons(rom: Rom, out_dir: Path) -> dict[str, int]:
 
 
 def write_sprites(rom: Rom, out_dir: Path, everything: bool) -> dict[str, int]:
-    """sprites/monsters/<id>.png and an index that says which monsters share art;
+    """sprites/monsters/<id>.png and an index that says which monsters share art; sprites/bodies/<id>.png,
+    each without the shadow on the ground;
     sprites/weapons/<id>_<n>.png, what a member swings in battle."""
     first = 0 if everything else layout.FIRST_EXTRA_MONSTER
     index = []
@@ -257,6 +258,8 @@ def write_sprites(rom: Rom, out_dir: Path, everything: bool) -> dict[str, int]:
             continue
         canvas = sprites.render_sprite(rom, blocks)
         canvas.save(out_dir / "sprites" / "monsters" / f"{monster_id:02x}.png")
+        body = sprites.render_sprite(rom, blocks, sprites.body_dots(rom, blocks))
+        body.save(out_dir / "sprites" / "bodies" / f"{monster_id:02x}.png")
         width, height = canvas.image.size
         index.append(
             {
@@ -278,4 +281,8 @@ def write_sprites(rom: Rom, out_dir: Path, everything: bool) -> dict[str, int]:
         look = weapon_sprites.read_look(rom, weapon_id)
         for n, picture in enumerate(weapon_sprites.read_pictures(rom, look)):
             picture.save(folder / f"{weapon_id:02d}_{n}.png")
-    return {"monster_sprites": len(index), "weapon_sprites": len(weapons)}
+    return {
+        "monster_sprites": len(index),
+        "monster_bodies": len(index),
+        "weapon_sprites": len(weapons),
+    }
