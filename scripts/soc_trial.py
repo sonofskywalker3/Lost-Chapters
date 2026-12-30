@@ -23,6 +23,7 @@ from typing import Any
 
 import soc_events
 import soc_flags
+import soc_pages
 
 TRIAL_MAP = 0xA4
 TRIAL_BACKGROUND = 0x0C  # 0x8C's battles: the Earth Cave (Dawn of Souls' battle code)
@@ -171,20 +172,10 @@ def dragon_formation(trial: dict[str, Any], npc: int) -> int:
     return trial["dragon_formations"][npc // PER_KIND]
 
 
-LINE_BREAK = (
-    "\\n"  # a new line within a PR text box (its text files keep it as two characters)
-)
-
-
 def template_text(gba: str) -> str:
     """A quota template as PR text: as ``soc_events.pr_text``, except that a box listing kinds
     ("%s: %d" lines) keeps its lines apart."""
-    pages = []
-    for part in soc_events.BLANK_LINES.split(gba.strip()):
-        lines = [" ".join(line.split()) for line in part.split("\n") if line.strip()]
-        if lines:
-            pages.append((LINE_BREAK if "%s" in part else " ").join(lines))
-    return soc_events.PAGE_BREAK.join(pages)
+    return soc_pages.windows(gba, soc_pages.ENGLISH, keep_lists=True)
 
 
 def texts(trial: dict[str, Any]) -> dict[str, str]:

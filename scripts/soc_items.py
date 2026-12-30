@@ -29,15 +29,18 @@ from pathlib import Path
 from typing import Any
 
 import soc_content
-import soc_events
 import soc_flags
 import soc_gear_rank
 import soc_ids
+import soc_inputs
+import soc_languages
 import soc_monsters
 import soc_names
+import soc_pages
 import soc_resist
 import soc_sort
 import soc_weaponlooks
+from legacy.ff1 import layout
 from soc_build import MASTER_DIR, ModWriter, add_rows, add_text, read_rows
 
 log = logging.getLogger("soc_items")
@@ -553,6 +556,7 @@ def add_key_items(
     """The event items (games/ff1-gba event_items.json) the PR lacks, as key items."""
     have = pr_by_name(game, "item")
     model = game.tables["item"][have[soc_content.norm(KEY_ITEM_MODEL)]]
+    records = soc_languages.load(gba_dir, soc_inputs.rom_languages(gba_dir)[0])["items"]
     rows, content_rows, text = [], [], {}
     for e in soc_names.read(gba_dir, soc_names.EVENT_ITEMS_FILE, export):
         if e.get("type") != "key_item" or soc_content.norm(e["name"]) in have:
@@ -567,18 +571,22 @@ def add_key_items(
             ]
         )
         name_key = f"MSG_SOC_KEY_NAME_{e['index']:02d}"
+        info_key = f"MSG_SOC_KEY_INF_{e['index']:02d}"
+        told = records[layout.FIRST_NAME[e["type"]] + e["id"]]["text"] or ""
         content_rows.append(
             [
                 str(content_id),
                 name_key,
                 "None",
-                "None",
+                info_key if told else "None",
                 "0",
                 CONTENT_TYPE["item"],
                 str(item_id),
             ]
         )
         text[name_key] = KEY_ICON + e["own_name"]
+        if told:
+            text[info_key] = soc_pages.one_line(told)
         contents.add("item", e["name"], content_id)
     if rows:
         add_rows(mod, export, TABLE["item"], rows)
@@ -713,7 +721,7 @@ def add_all(
                 ]
             )
             text[name_key] = icon + g["own_name"]
-            text[info_key] = soc_events.pr_text(g.get("description", ""))
+            text[info_key] = soc_pages.one_line(g.get("description", ""))
             contents.add(kind, g["name"], content_id)
             if kind == "item" and g.get("field_effect") in RAISE_STAT:
                 raisers[str(content_id)] = raiser(g)

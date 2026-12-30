@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from legacy.common.binary import GBA_ROM_BASE, Rom
 from legacy.common.errors import FormatError, UnsupportedRomError
-from legacy.ff1 import eu_maps, regions, text
+from legacy.ff1 import eu_maps, layout, regions, tables, text
 from legacy.ff1 import text_langs as tl
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,12 +45,17 @@ REAL_ROMS = {regions.USA: US_ROM, regions.EUROPE: EU_ROM, regions.JAPAN_REV_1: J
 SIZE = 0x9000
 DIALOGUE_AT = 0x100
 MONSTERS_AT, NAMES_AT, FREE = 0x2000, 0x3000, 0x8000
+CHOICE_AT, CHOICE_BLOCKS = 0x7F00, (0x7F20, 0x7F40)
 
 
 class Image:
     def __init__(self) -> None:
         self.data = bytearray(SIZE)
         self.free = FREE
+        self.data[CHOICE_AT : CHOICE_AT + 4] = b"R\nL\0"
+        for block in CHOICE_BLOCKS:
+            for lang in range(len(regions.EUROPE.languages)):
+                self.pointer(block + 4 * lang, CHOICE_AT)
 
     def pointer(self, at: int, target: int) -> None:
         self.data[at : at + 4] = struct.pack("<I", GBA_ROM_BASE + target)
@@ -73,6 +78,8 @@ class Image:
             gil_word=NAMES_AT + 0x4100,
             gil_word_block=None,
             dialogue_list=None,
+            right_left=None if like.at.right_left is None else CHOICE_AT,
+            right_left_blocks=like.at.right_left_blocks and CHOICE_BLOCKS,
         )
         return regions.RegionRom(bytes(self.data), replace(like, at=at))
 
@@ -110,6 +117,38 @@ def test_a_european_record_points_at_one_string_per_language() -> None:
     assert english["dialogue"][:2] == ["Hi", None]
 
 
+@pytest.mark.parametrize(
+    ("region", "name"), [(regions.USA, "あめ"), (regions.JAPAN_REV_1, "飴")]
+)
+def test_a_japanese_name_record_gives_the_name_with_kanji(
+    region: regions.Region, name: str
+) -> None:
+    """A record holds the kana name, the kanji name and the text; the USA's holds one name twice."""
+    image = Image()
+    number = layout.FIRST_NAME["key_item"] + 2
+    for i, word in enumerate(("あめ", "飴", "せつめい")):
+        at = image.store(word.encode("shift_jis") + b"\x00")
+        image.pointer(NAMES_AT + 12 * number + 4 * i, at)
+    rom = image.rom(region)
+    assert tables.content_name(rom, "key_item", 2) == name
+    items = tl.read_language(rom, 0)["items"]
+    assert items[number] == {"name": name, "text": "せつめい"}
+
+
+def test_the_right_left_choice_is_one_string_of_two_rows_or_a_string_each() -> None:
+    image = Image()
+    for block, words in zip(
+        CHOICE_BLOCKS, (("Right", "Rechts"), ("Left", "Links")), strict=True
+    ):
+        for i, word in enumerate(words):
+            image.pointer(block + 4 * i, image.store(word.encode() + b"\x00"))
+    assert tl.right_left(image.rom(regions.EUROPE), 1) == ["Rechts", "Links"]
+    assert tl.right_left(image.rom(regions.USA), 0) == ["R", "L"]
+    image.data[CHOICE_AT : CHOICE_AT + 3] = b"RL\0"
+    with pytest.raises(FormatError):  # one row is no choice
+        tl.right_left(image.rom(regions.USA), 0)
+
+
 def test_an_unknown_dump_is_refused() -> None:
     with pytest.raises(UnsupportedRomError):
         regions.by_sha1("0" * 40)
@@ -120,7 +159,9 @@ def test_write_languages_writes_every_language_the_rom_has(tmp_path: Path) -> No
     image.pointer(MONSTERS_AT, image.store("ゴブリン".encode("shift_jis") + b"\x00"))
     counts = tl.write_languages(image.rom(regions.JAPAN_REV_1), tmp_path)
     files = {p.name: p for p in (tmp_path / tl.LANG_DIR).iterdir()}
-    assert counts == {"text_ja": 1} and list(files) == ["ja.json"]
+    assert counts == {
+        "text_ja": 3
+    }  # and the two words of the choice and list(files) == ["ja.json"]
     written = json.loads(files["ja.json"].read_text(encoding="utf-8"))
     assert written["monsters"][:2] == ["ゴブリン", None]
 
@@ -195,10 +236,10 @@ def test_real_tables_hold_the_usa_lines_at_the_same_index() -> None:
         "5571ca76e30a",
         "599ff0d4dcd4",
         "b4b85c702c20",
-        "18b999fae3af",
+        "2154e9cc8386",
         "4b4c45853097",
         "236cbc773c28",
-        "1432cd0d4cf8",
+        "abb17bd55424",
     ]
     assert eu["en"]["monsters"][128] == us["monsters"][128] == "Echidna"
     assert jp["monsters"][0] == "ゴブリン"

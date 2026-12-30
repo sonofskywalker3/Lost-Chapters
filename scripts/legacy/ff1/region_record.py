@@ -110,6 +110,10 @@ class Addresses:
     gil_word_block: int | None = (
         None  # Europe: a pointer per language to the word itself
     )
+    # the words of the Right / Left choice (the yes-or-no command's mode bit 0): one string of two rows,
+    # or in Europe a pointer block for each word
+    right_left: int | None = None
+    right_left_blocks: tuple[int, int] | None = None
     dialogue_list: int | None = None  # Europe: five pointers, its dialogue tables
     # Europe: the start-up routine that writes the map records, and the memory clear it calls (eu_maps)
     map_record_routine: tuple[int, int] | None = None
@@ -127,6 +131,8 @@ class Region:
     name_record_size: (
         int  # bytes of an item name record; its description pointer is the last word
     )
+    # where in an item name record the pointer to its name is (Japan: the kana name's, then the kanji name's)
+    name_at: int
     at: Addresses
 
     @property

@@ -30,6 +30,7 @@ USA = Region(
     encoding="us",
     languages=("en",),
     name_record_size=12,
+    name_at=0,
     at=Addresses(
         map_table=0x21F274,
         map_misc_table=0x2160D0,
@@ -110,6 +111,7 @@ USA = Region(
         dialogue=(0x211770,),
         dungeon_name_table=0x220D78,
         gil_word=0x212B78,  # " gil": literal of the chest routine's gil branch 0x0805C99E
+        right_left=0x212BA4,  # literal at 0x5EEB0, beside "Yes" / "No"
     ),
 )
 
@@ -119,6 +121,7 @@ EUROPE = Region(
     encoding="eu",
     languages=("en", "de", "fr", "it", "es"),
     name_record_size=8,
+    name_at=0,
     at=Addresses(
         map_table=None,
         map_misc_table=0x278B40,
@@ -200,19 +203,28 @@ EUROPE = Region(
         dungeon_name_table=0x2812E4,
         gil_word=0x27690C,  # " ", then the language's word (gil branch 0x0805F172)
         gil_word_block=0x1B7FE0,
+        right_left_blocks=(0x1B7F78, 0x1B7FB4),  # literals at 0x616AC, 0x616BC
         dialogue_list=0x20DEA8,
         map_record_routine=(0x6A548, 0x193114),
     ),
 )
 
-# Its dialogue is there twice, in kana and in kanji (0x1F4A98); the player's setting picks one. The kana set is the
-# one the mod's Japanese has always been made from.
+# Its text is written in kana or with kanji as the player's setting says (byte 0xB90, bit 2). The kanji form is read
+# here wherever there are two, as FF1 PR's own Japanese is written with kanji:
+# - dialogue: kana table 0x2088A0, kanji table 0x1F4A98 (routine 0x08054CA8);
+# - key items, items, weapons, armour: a record's kana name at +0, its kanji name at +4 (routine 0x0807DB50). They
+#   differ for 24 key items; every other record has the same name twice. Their texts exist once;
+# - the four dungeons: kana list 0x2179C8, kanji list 0x217A2C (routine 0x0806467C, the name shown on arrival;
+#   0x0806477C, which the menu and the save list call, knows only the kana list).
+# Monsters, spells and abilities, and the gil word exist once, in kana. The other pairs the setting picks between
+# are not read by the extractor: the ending (0x1CF9D0, 0x1D02E0) and the prologue (0x1D0CEC, 0x1D0EC0).
 JAPAN_REV_1 = Region(
     key="ff12_gba_jp",
     sha1="3d1c580b9b3007f6f910d80f4c7421f5d2e19dbe",
     encoding="jp",
     languages=("ja",),
     name_record_size=12,
+    name_at=4,
     at=Addresses(
         map_table=0x215EE8,
         map_misc_table=0x20CD34,
@@ -290,9 +302,10 @@ JAPAN_REV_1 = Region(
         cloud_sprite_pictures=0x20CD04,
         cloud_sprite_speeds=0x20CD0C,
         cloud_scroll_step=0x58D9E,
-        dialogue=(0x2088A0,),
-        dungeon_name_table=0x2179C8,
+        dialogue=(0x1F4A98,),
+        dungeon_name_table=0x217A2C,
         gil_word=0x209CA8,  # gil branch 0x0805BD72
+        right_left=0x209CD0,  # literal at 0x5E284, beside "Yes" / "No"
     ),
 )
 

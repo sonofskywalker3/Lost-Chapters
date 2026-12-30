@@ -717,34 +717,43 @@ class Value:
         self.value = value
 
 
-def test_in_the_window_the_language_and_the_rom_always_fit(
+def test_only_the_languages_of_the_chosen_rom_are_offered(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from lost_chapters import window
+    from lost_chapters import romstep
 
-    answers, asked = [False, True, True], []
-    monkeypatch.setattr(window, "look_at_rom", building.look_at_rom)
-    boxes = SimpleNamespace(
-        askokcancel=lambda _t, text, **_: asked.append(text) or answers.pop(0),
-        showwarning=lambda _t, text, **_: asked.append(text),
+    monkeypatch.setattr(romstep, "look_at_rom", building.look_at_rom)
+    notes: list[str] = []
+    w = object.__new__(romstep.RomStep)
+    w.language, w.rom, w.release, w.wish = Value(), Value(), None, ""
+    w.rom_note = SimpleNamespace(configure=lambda text, **_: notes.append(text))
+    w.session = SimpleNamespace(
+        game=None, set_rom=lambda path: setattr(world.res, "rom", path)
     )
-    monkeypatch.setattr(window, "messagebox", boxes)
-    w = object.__new__(window.Window)
-    w.language, w.rom, w.release, w.root = Value("en"), Value(), None, None
-    w.rom_note = SimpleNamespace(configure=lambda **_: None)
-    w.session = SimpleNamespace(set_rom=lambda path: setattr(world.res, "rom", path))
-    w.rom_packs, w.refresh = lambda: [SOUL_OF_CHAOS], lambda: None
+    assert w.offered() == ()  # the ROM comes first
 
-    w.take_rom(Path("jp.gba"))  # Cancel: nothing is taken
-    assert (w.language.get(), w.release, asked.pop()[:20]) == ("en", None, "This is the Japanese")  # fmt: skip
-    w.take_rom(Path("jp.gba"))  # OK: the only language it holds
-    assert (w.language.get(), w.release) == ("ja", JAPAN)
-    w.take_rom(Path("eu.gba"))  # OK: it holds five, so the player chooses again
-    assert (w.language.get(), w.release) == ("", EUROPE)
-    w.language.set("ja")
-    w.language_picked()  # the ROM does not hold it: put back, and said
-    assert (w.release, world.res.rom, w.rom.get()) == (None, None, "")
-    assert "not in Japanese" in asked.pop()
+    w.take_rom(Path("eu.gba"))  # five: the player chooses
+    assert (w.offered(), w.language.get()) == (EUROPE.languages, "")
+    w.language.set("de")
+    w.take_rom(Path("jp.gba"))  # one: it is chosen, and what is given up is said
+    assert (w.offered(), w.language.get()) == (("ja",), "ja")
+    assert "does not hold German" in notes[-1]
+
+    world.put_in("eu")
+    world.install(language="fr")
+    w.session.game = world.game()
+    w.release = None
+    w.language.set("")
+    w.fit_language()  # no ROM: what is installed can be put in again
+    assert (w.offered(), w.language.get()) == (EUROPE.languages, "fr")
+
+
+def test_a_long_list_of_moved_files_names_ten_and_the_folder(tmp_path: Path) -> None:
+    kept = [tmp_path / "kept" / "now" / f"mod/{n:03}.txt" for n in range(300)]
+    note = words.kept_note(kept)
+    assert str(tmp_path / "kept" / "now" / "mod") in note
+    assert len(note.splitlines()) == 12 and "and 290 more" in note
+    assert words.kept_note(kept[:1]).splitlines()[1:] == ["000.txt"]
 
 
 def test_without_a_window_the_language_is_never_guessed(

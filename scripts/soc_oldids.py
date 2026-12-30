@@ -25,7 +25,7 @@ OLD_ITEM_SHIFT = 1
 WEAPONS = (3, 5, 6, 7, 21, 22, 25, 27, 28, 30, 31, 32, 35, 36, 38, 39, 45, 48, 49, 50, 54, 61, 62, 63)  # fmt: skip
 ARMOR = (1, 4, 5, 6, 7, 8, 9, 10, 18, 21, 25, 33, 35, 37, 38, 40, 42, 43, 44, 45, 46, 47, 48, 55, 56, 62, 65, 66, 67, 69)  # fmt: skip
 FIRST_OLD_GEAR = 311
-EVENT_ITEMS = range(18, 38)
+EVENT_ITEMS = range(18, 37)
 OLD_EVENT_SHIFT = 900
 # monster spells: no one can own one, but their contents moved too
 SPELLS = (*range(91, 102), 86)

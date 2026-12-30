@@ -15,10 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import soc_build
 import soc_languages as sl
 import soc_languages_check as check
+import soc_languages_original as original
+import soc_pages
 
 R = sl.Ref
 US = {
-    R("dialogue", 1): "This is the\nold wine cellar.\n\n\nOnce you could walk in.",
+    R("dialogue", 1): "This is the\nold wine cellar.\n\nOnce you could walk in.",
     R("dialogue", 2): "You now hold the %0!",
     R("dialogue", 3): "There, you see me.",
     R("dialogue", 4): "There, you see me.",
@@ -45,7 +47,7 @@ DE = {
 }
 JA = {
     **DE,
-    R("dialogue", 1): "「あれが、\n　すいしゃ。\n\n\n　もうない」",
+    R("dialogue", 1): "「あれが、\n　すいしゃ。\n\n　もうない」",
     R("monsters", 7): "エキドナ",
     R("dialogue", 0xF0): "なべのそこに\n「%0」がいたよ！！",
     R("chest_gil", 0): "ギル",
@@ -268,3 +270,116 @@ def test_a_build_without_text_files_does_not_pass(
     monkeypatch.setattr(check.sl, "strings", lambda _table: {})
     monkeypatch.setattr(check.sl, "pr_lines", lambda _export, _lang: {})
     assert not check.compare(tmp_path, tmp_path, tmp_path)["ja"].ok
+
+
+@pytest.mark.parametrize(
+    ("lang", "rom", "built"),
+    [
+        # three rows to a box, whatever the sentence does; blank rows only fill it up
+        (
+            "en",
+            "A one\nb two\nc.\nD four\ne.\n\nF.",
+            ["A one b two c.", "D four e.", "F."],
+        ),
+        # a word the ROM cuts at a row's end stands whole where it began, also between two boxes
+        (
+            "de",
+            "Ein Keller-\nmeister und\nseine Meer-\nkatze sind\nda.",
+            ["Ein Kellermeister und seine Meerkatze", "sind da."],
+        ),
+        # a German compound keeps its hyphen; elsewhere a capital after it is a speech breaking off
+        ("de", "Der Rosetta-\nStein.", ["Der Rosetta-Stein."]),
+        ("it", "Eccovi, Bim-\nBum! Voi?", ["Eccovi, Bim- Bum! Voi?"]),
+        ("en", "It went swish-\nswosh!", ["It went swish-swosh!"]),
+        # each row of a list is an entry
+        ("fr", "Il reste:\n%s\n%s", ["Il reste:\\n%s\\n%s"]),
+        ("en", "Wait -\nno.", ["Wait - no."]),
+        ("en", "Wait-\n\n\nNow.", ["Wait-", "Now."]),
+        # the blanks inside a row are the ROM's; those at its ends only end it
+        ("es", "Son  %1 guiles, \n ¿no?", ["Son  %1 guiles, ¿no?"]),
+        ("es", "Son  %1.", ["Son  %1."]),
+        ("ja", "「あ\n　い\n　う\n　え」", ["「あ\\n　い\\n　う", "　え」"]),
+    ],
+)
+def test_a_window_is_a_box_of_the_original(
+    lang: str, rom: str, built: list[str]
+) -> None:
+    line = soc_pages.PAGE_BREAK.join(built)
+    assert soc_pages.windows(rom, lang, keep_lists=True) == line
+    assert check.box_faults(line, rom, lang) is None
+
+
+@pytest.mark.parametrize(
+    ("lang", "rom", "built"),
+    [
+        ("en", "A.\nB.\nC.\nD.", "A. B. C. D."),
+        ("en", "A.\nB.\nC.\nD.", "A. B.<P>\\nC. D."),
+        ("de", "Ein\nalter\nWein-\nkeller war", "Ein alter Weinkeller war<P>\\n"),
+        ("ja", "あ\nい", "あ い"),
+        ("it", "Eccovi, Bim-\nBum! Voi?", "Eccovi, Bim-Bum! Voi?"),
+        ("de", "Der Keller-\nmeister.", "Der Keller-meister."),
+        ("de", "Der Keller-\nmeister.", "Der Keller- meister."),
+        ("en", "A one\nb two.", "A one\\nb two."),
+        ("en", "A one\nb two.", "A one  b two."),
+        ("es", "Son  %1.\n¿No?", "Son %1. ¿No?"),
+        ("fr", "Il reste:\n%s\n%s", "Il reste:\\n%s %s"),
+        ("fr", "Il reste:\n%s\n%s", "Il reste: %s\\n%s"),
+    ],
+)
+def test_a_window_that_breaks_elsewhere_is_found(
+    lang: str, rom: str, built: str
+) -> None:
+    assert check.box_faults(built, rom, lang) is not None
+
+
+def test_a_fault_in_the_builds_own_joining_is_no_part_of_what_is_expected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The comparison shapes the ROM's line itself: with the build's shaping broken it still says so."""
+    monkeypatch.setattr(
+        soc_pages, "mend_words", lambda rows, _lang: ["".join(rows).replace("-", "")]
+    )
+    built = sl.render(LINES, traced(), US, DE, PR_DE, "de").lines
+    report = _report(built)
+    assert "MSG_SOC_EV_2328_0" in [k for k, *_ in report.different + report.paged]
+
+
+def test_a_name_without_its_icon_fails_the_comparison() -> None:
+    good = sl.render(LINES, traced(), US, DE, PR_DE, "de").lines
+    bare = {**good, "MSG_SOC_KEY_NAME_18": "Roboterarme"}
+    assert [d[0] for d in _report(bare).different] == ["MSG_SOC_KEY_NAME_18"]
+
+
+def test_an_icon_wrong_in_every_language_is_found() -> None:
+    """The first language's own line is compared with the ROM's icon, not only the others with it."""
+    assert original.icon_fault("MSG_SOC_WEAPON_NAME_48", "<IC_SRD>A", "{8740}A") is None
+    assert original.icon_fault("MSG_SOC_WEAPON_NAME_48", "<IC_AX>A", "{8740}A")
+    assert original.icon_fault("MSG_SOC_KEY_NAME_18", "<IC_BAG>A", "A")
+    assert original.icon_fault("MSG_SOC_EV_2328_0", "A", "A") is None
+
+
+def test_of_two_strings_with_the_same_words_the_one_with_the_lines_boxes_counts() -> (
+    None
+):
+    rom = {R("dialogue", 1): "A one\n\n\nb two.", R("dialogue", 2): "A one\nb two."}
+    both = sl.Traced(refs={"K": list(rom)})
+    line = {"K": "A one b two."}
+    assert check.compare_language(line, line, both, rom, {}, "en").ok
+    line = {"K": "A<P>\\none b two."}
+    assert not check.compare_language(line, line, both, rom, {}, "en").ok
+
+
+def test_an_extract_that_does_not_say_what_the_rom_says_is_reported() -> None:
+    old = {**JA, R("items", 0, "name"): "うでのパーツ"}
+    assert original.stale({"ja": JA}, {"ja": JA}) == []
+    assert original.stale({"ja": old}, {"ja": JA}) == [
+        ("extract ja items 0 name", "うでのパーツ", "{8750}Roboterarme")
+    ]
+
+
+def test_a_wrongly_paged_line_fails_the_comparison() -> None:
+    built = sl.render(LINES, traced(), US, DE, PR_DE, "de").lines
+    built["MSG_SOC_EV_2328_0"] = "Dort war der Weinkeller<P>\\neinst. Rosetta-Stein."
+    report = check.compare_language(LINES, built, traced(), DE, PR_DE, "de")
+    assert [key for key, _ in report.paged] == ["MSG_SOC_EV_2328_0"]
+    assert report.different == [] and not report.ok

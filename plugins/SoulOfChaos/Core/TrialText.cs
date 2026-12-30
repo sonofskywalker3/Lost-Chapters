@@ -91,6 +91,8 @@ public static class TrialText
         return Fill(template, items.Count == 0 ? quota : items);
     }
 
+    private const string PageBreak = "<P>";
+
     /// <summary>A text with every line that holds a "%s"/"%d" placeholder taken out: the last resort when
     /// there is nothing to fill it with, so the player never sees a raw template. Lines end at a newline
     /// or at the message files' written "\n", whichever the text holds.</summary>
@@ -103,6 +105,10 @@ public static class TrialText
             if (!HasPlaceholder(line))
             {
                 kept.Add(line);
+            }
+            else if (line.EndsWith(PageBreak) && kept.Count > 0 && !kept[^1].EndsWith(PageBreak))
+            {
+                kept[^1] += PageBreak; // the line goes, the end of its box stays
             }
         }
         return string.Join(end, kept);

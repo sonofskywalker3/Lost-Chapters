@@ -74,7 +74,13 @@ soc_lab.py
 soc_lampglow.py
 soc_languages.py
 soc_languages_check.py
+soc_languages_events.py
+soc_languages_keys.py
+soc_languages_original.py
+soc_languages_places.py
 soc_languages_setup.py
+soc_languages_walk.py
+soc_languages_wires.py
 soc_languages_words.py
 soc_layout.py
 soc_modwriter.py
@@ -85,6 +91,7 @@ soc_newlooks.py
 soc_newtiles.py
 soc_npcs.py
 soc_oldids.py
+soc_pages.py
 soc_places.py
 soc_poses.py
 soc_recolour.py

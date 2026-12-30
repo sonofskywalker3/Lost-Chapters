@@ -1221,6 +1221,8 @@ def translate(
                 and any(m["mnemonic"] == "Msg" for m in body)
             ):
                 opened = next(m for m in reversed(body) if m["mnemonic"] == "Msg")
+                # the text just loaded only opens the box: no line of its own is said
+                out.text.pop(opened["operands"]["sValues"][0], None)
                 key = f"MSG_SOC_EV_{event:04X}_N{npc:02d}_{text_n}"
                 text_n += 1
                 out.text[key] = soc_events.pr_text(line)

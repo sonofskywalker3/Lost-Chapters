@@ -481,9 +481,11 @@ def airship_scene(
     gba_id: int,
     return_map: int,
     point: int,
+    line: str,
 ) -> dict[str, dict[str, Any]]:
     """The scene's two parts for one small world, copied from FF1 PR's own: the first goes on to the
-    second instead of the world, the second back to the palm (``return_map``, ``point``)."""
+    second instead of the world, the second back to the palm (``return_map``, ``point``). ``line``: what it says as the airship is
+    given, the palm's event's own line and not FF1 PR's."""
     first, second = SCENE_PARTS
     out = {
         scene_name(gba_id, first): copy.deepcopy(part1),
@@ -495,8 +497,15 @@ def airship_scene(
     ops = _change_map(out[scene_name(gba_id, second)], SCENE_NEXT[second])
     ops["iValues"][:2] = [return_map, point]
     ops["sValues"][0] = ""
+    given = _only(out[scene_name(gba_id, second)], "MsgFunfare")
+    given["operands"]["sValues"][0] = line
     _keep_the_music(out[scene_name(gba_id, first)], out[scene_name(gba_id, second)])
     return out
+
+
+def obtained_key(event: int) -> str:
+    """The key of the palm event's one line (soc_npcs.translate gives it)."""
+    return f"MSG_SOC_EV_{event:04X}_0"
 
 
 def _keep_the_music(first: dict[str, Any], second: dict[str, Any]) -> None:

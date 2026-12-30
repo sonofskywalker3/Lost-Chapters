@@ -22,6 +22,7 @@ from .text import block_string, decode_string, name_at_pointer
 DIALOGUE_COUNT = 1280  # the event text table's entries (ids 0-0x4FF) in every dump
 DUNGEON_NAMES = 4
 GIL_TABLE = "chest_gil"  # one entry: the word after a chest's gil amount
+CHOICE_TABLE = "choice"  # the words of the Right / Left choice, right first
 LANG_DIR = Path("text") / "lang"
 
 Strings = dict[str, list]
@@ -29,6 +30,20 @@ Strings = dict[str, list]
 
 def _optional(rom: Rom, pointer: int, read: Callable[[], str]) -> str | None:
     return read() if rom.is_gba_pointer(pointer) else None
+
+
+def right_left(rom: Rom, lang: int) -> list[str | None]:
+    """The words of the Right / Left choice in one language."""
+    at = region_of(rom).at
+    if at.right_left_blocks is not None:
+        blocks = at.right_left_blocks
+        return [block_string(rom, GBA_ROM_BASE + b, lang) for b in blocks]
+    if at.right_left is None:
+        return [None, None]
+    words = decode_string(rom, at.right_left).split("\n")
+    if len(words) != 2:
+        raise FormatError(f"the Right / Left choice has {len(words)} rows")
+    return list(words)
 
 
 def read_language(rom: Rom, lang: int) -> Strings:
@@ -47,9 +62,14 @@ def read_language(rom: Rom, lang: int) -> Strings:
             rom, pointer, lambda: decode_string(rom, rom.gba_pointer(pointer))
         )
 
-    def records(table: int, count: int, size: int) -> list[dict[str, str | None]]:
+    def records(
+        table: int, count: int, size: int, name_at: int = 0
+    ) -> list[dict[str, str | None]]:
         return [
-            {"name": name(table + size * i), "text": name(table + size * (i + 1) - 4)}
+            {
+                "name": name(table + size * i + name_at),
+                "text": name(table + size * (i + 1) - 4),
+            }
             for i in range(count)
         ]
 
@@ -61,12 +81,15 @@ def read_language(rom: Rom, lang: int) -> Strings:
         "monsters": [
             name(at.monster_name_table + 4 * i) for i in range(layout.MONSTER_COUNT)
         ],
-        "items": records(at.name_table, layout.NAME_COUNT, region.name_record_size),
+        "items": records(
+            at.name_table, layout.NAME_COUNT, region.name_record_size, region.name_at
+        ),
         "spells": records(
             at.spell_name_table, layout.SPELL_COUNT, layout.SPELL_NAME_RECORD_SIZE
         ),
         "dungeons": [name(at.dungeon_name_table + 4 * i) for i in range(DUNGEON_NAMES)],
         GIL_TABLE: [word],
+        CHOICE_TABLE: right_left(rom, lang),
     }
 
 

@@ -34,6 +34,7 @@ public class RulesTests
     {
         Assert.Equal("Left:", TrialText.WithoutPlaceholders("Left:\\n%s: %d\\n%s: %d"));
         Assert.Equal("That's it.", TrialText.WithoutPlaceholders("That's it.\n%2d right"));
+        Assert.Equal("Go.<P>\\nBye.", TrialText.WithoutPlaceholders("Go.\\n%s: %d<P>\\nBye."));
     }
 
     [Fact]

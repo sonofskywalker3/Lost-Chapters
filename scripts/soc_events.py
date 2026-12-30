@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import copy
 import json
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import soc_floor
+import soc_pages
 
 SCENARIO_FLAG = "ScenarioFlag1"
 EQUALS = "＝"  # the PR's own comparison operand (full-width)
@@ -24,8 +24,6 @@ OPERANDS = 8
 OBJ_EVENT = 5  # an event object: no picture of its own when asset_id is 0
 # Chaos Shrine's locked door: the event object to copy (FF1 PR 1.2.1.0)
 LOCKED_DOOR = ("map_30011", "Map_30011_1", "ev_e_0002", "MSG_CHS_04")
-PAGE_BREAK = "<P>\\n"  # a new text box; the PR's text files keep "\n" as two characters
-BLANK_LINES = re.compile(r"\n\s*\n+")
 
 
 def mnemonic(
@@ -416,10 +414,9 @@ def blocker(
 
 
 def pr_text(gba: str) -> str:
-    """Dawn of Souls dialogue as a PR text line: a blank line starts a new box; lines within a
-    box run on (the PR wraps them itself)."""
-    pages = [" ".join(part.split()) for part in BLANK_LINES.split(gba.strip())]
-    return PAGE_BREAK.join(p for p in pages if p)
+    """Dawn of Souls dialogue as a PR text line: a window for each box of the original; the rows
+    within one run on (the PR wraps them itself)."""
+    return soc_pages.windows(gba, soc_pages.ENGLISH)
 
 
 def event_text(gba_dir: Path, event: int) -> list[str]:

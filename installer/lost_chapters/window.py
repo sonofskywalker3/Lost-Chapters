@@ -17,23 +17,22 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 from . import PROGRAM, operations, removing, state, words
-from .building import look_at_rom
 from .changes import stop_if
 from .finding import find_games
 from .gamefiles import GameFolder, InstallError
-from .layout import APART, BAD, GOOD, NORMAL, QUIET, Layout, enable
-from .packs import PACKS, STEAM, Pack, Release
+from .layout import APART, BAD, GOOD, NORMAL, enable
+from .packs import PACKS, STEAM, Pack
 from .removedialog import RemoveDialog
+from .romstep import RomStep
 from .session import OK, REFUSED, STOPPED, Ending, Lock, Session, resources
 
 log = logging.getLogger("lost_chapters")
 
 POLL = 80  # milliseconds between looks at what the worker says
-ROM_TYPES = [("Game Boy Advance ROM", "*.gba"), ("All files", "*.*")]
 REPORT_NAME = "LostChapters-report.txt"
 
 
-class Window(Layout):
+class Window(RomStep):
     def __init__(self, root: tk.Tk, session: Session, args: argparse.Namespace) -> None:
         self.root, self.session = root, session
         self.games: list[GameFolder] = []
@@ -44,7 +43,7 @@ class Window(Layout):
             threading.Lock()
         )  # between the stop and the moment the files start to change
         self.closing = False
-        self.release: Release | None = None  # the chosen ROM's
+        self.release = None
         self.said: queue.Queue[Callable[[], None]] = queue.Queue()
         self._variables()
         self._build()
@@ -56,8 +55,7 @@ class Window(Layout):
         self.look_for_games(args.game)
 
     def _prefill(self, args: argparse.Namespace) -> None:
-        if args.language:
-            self.language.set(args.language)
+        self.wish = args.language or ""
         if args.rom:
             self.take_rom(args.rom.resolve())
         if args.mod_saves:
@@ -183,7 +181,10 @@ class Window(Layout):
         def opened(ending: Ending) -> None:
             self.status.set("")
             self.bar["value"] = 0
-            self.show_installed_choices()
+            self.language.set(
+                ""
+            )  # what was chosen for another copy of the game is not meant for this one
+            self.fit_language()  # that of what is installed, so that an update keeps it
             self.refresh()
             if ending.status != OK:
                 self.note_game(ending.text, BAD)
@@ -195,79 +196,11 @@ class Window(Layout):
 
         self.start("open the game", work, opened)
 
-    def show_installed_choices(self) -> None:
-        """The language of what is installed is chosen, so that an update keeps it."""
-        if self.session.game is None or self.language.get():
-            return
-        for found in state.installed(self.session.game).values():
-            if self.release is None or found.language in self.release.languages:
-                self.language.set(found.language)
-
     def note_game(self, text: str, colour: str) -> None:
         self.game_note.set(text)
         self.game_label.configure(foreground=colour)
 
-    # --- the language and the ROM --------------------------------------------------------------------
-
-    def rom_packs(self) -> list[Pack]:
-        return self.chosen_packs() or list(PACKS.values())
-
-    def language_picked(self) -> None:
-        """A ROM without the language just picked is put back, and the player told which to choose."""
-        language, release = self.language.get(), self.release
-        if release and language not in release.languages:
-            pack = self.rom_packs()[0]
-            self.drop_rom()
-            text = words.rom_lacks(release, pack, language)
-            messagebox.showwarning(PROGRAM, text, parent=self.root)
-        self.refresh()
-
-    def choose_rom(self) -> None:
-        name = filedialog.askopenfilename(
-            parent=self.root, title="Your ROM", filetypes=ROM_TYPES
-        )
-        if name:
-            self.take_rom(Path(name))
-            self.refresh()
-
-    def take_rom(self, path: Path) -> None:
-        """Takes the ROM when it is one the pack can be built from. One without the chosen language is taken only
-        when the player gives up that language, so what is chosen always fits together."""
-        try:
-            release, problem = look_at_rom(path, self.rom_packs()[0])
-        except OSError as error:
-            release, problem = None, f"It cannot be read ({error.strerror})."
-        if release is None:
-            self.drop_rom()
-            self.rom.set(str(path))
-            self.rom_note.configure(text=problem, foreground=BAD)
-            return
-        language = self.language.get()
-        if language and language not in release.languages:
-            question = words.rom_or_language(release, language)
-            if not messagebox.askokcancel(PROGRAM, question, parent=self.root):
-                return
-            only = release.languages[0] if len(release.languages) == 1 else ""
-            self.language.set(only)
-        self.release = release
-        self.rom.set(str(path))
-        self.session.set_rom(path)
-        self.rom_note.configure(text=words.rom_right(release), foreground=GOOD)
-
-    def drop_rom(self) -> None:
-        self.release = None
-        self.rom.set("")
-        self.session.set_rom(None)
-
     # --- what can be done now ---------------------------------------------------------------------
-
-    def chosen_packs(self) -> list[Pack]:
-        game = self.session.game
-        if game is None:
-            return []
-        return [
-            p for k, p in PACKS.items() if self.packs[k].get() and p.game is game.game
-        ]
 
     def refresh(self) -> None:
         self._show_game()
@@ -301,8 +234,7 @@ class Window(Layout):
             self.note_game(text, GOOD)
 
     def _show_packs(self) -> None:
-        game = self.session.game
-        here = state.installed(game) if game else {}
+        here = self.installed()
         go = "Install"
         for key, pack in PACKS.items():
             found = here.get(key)
@@ -315,23 +247,6 @@ class Window(Layout):
             self.pack_buttons[key].pack(side="left", padx=(12, 0))
             go = "Update" if found.version != pack.version else "Install again"
         self.go.configure(text=go)
-
-    def _show_rom(self) -> None:
-        """What to choose, while no ROM is chosen; what a chosen one is stays as ``take_rom`` said it."""
-        if self.rom.get():
-            return
-        here = state.installed(self.session.game) if self.session.game else {}
-        language, packs = self.language.get(), self.rom_packs()
-        whole = all(
-            (found := here.get(p.key))
-            and found.rom
-            and found.version == p.version
-            and language in found.languages
-            for p in packs
-        )
-        why, colour = ("To build it again", QUIET) if whole else ("Needed", BAD)
-        text = f"{why}: {words.wanted_roms(packs[0], language)}"
-        self.rom_note.configure(text=text, foreground=colour)
 
     def _show_saves(self) -> None:
         game = self.session.game
@@ -377,6 +292,8 @@ class Window(Layout):
             return "Tick what to install first."
         if game.copy == STEAM and not self.accept.get():
             return words.STEAM_NOT_ACCEPTED
+        if not self.offered():
+            return words.ROM_CHOOSE
         if not self.language.get():
             return words.LANGUAGE_CHOOSE
         if not state.has_mod_saves(game) and not self.saves.get():

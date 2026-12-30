@@ -19,20 +19,19 @@ from typing import Any
 
 import soc_inputs
 import soc_languages_words as words
+from legacy.ff1 import layout, text_langs
+from soc_pages import LINE_BREAK, PAGE_BREAK, one_line, windows
 
 LANG_DIR = Path("text") / "lang"  # under the extractor's output folder
-PAGE_BREAK = "<P>\\n"  # FF1 PR: a new text box ("\n" as two characters)
-LINE_BREAK = "\\n"  # FF1 PR: a line break kept (its Japanese, the trial's kind lists)
-BLANK_LINES = re.compile(r"\n\s*\n+")
 LEADING_TAGS = re.compile(r"^(?:<IC_[A-Z_]+>|\{87[0-9A-F]{2}\})*")
 # printf fields the plugin fills in order, numbered fields the game fills by number (%0 the item,
-# %1, %2), and the fields FF1 PR fills itself
-PLACEHOLDER = re.compile(r"%\d*[ds]|%\d|\(ITEM_N\)|\(NUM\)")
+# %1, %2), and the fields FF1 PR fills itself (an item, a number, a price, a fallen member)
+PLACEHOLDER = re.compile(r"%\d*[ds]|%\d|\((?:ITEM_N|NUM|KINGAKU|SITAI)\)")
 NUMBERED = re.compile(r"%\d$")
 ITEM_FIELD = "%0"
 SLOT = "\x00"  # stands for ITEM_FIELD while a template is made canon
-GERMAN_BREAK = re.compile(r"(\w)-\n([a-zäöüß])")  # a word broken over two lines
 DIALOGUE = "dialogue"
+CHOICE_TABLE = text_langs.CHOICE_TABLE  # the words of the Right / Left choice
 EVENT_KEY = re.compile(r"^MSG_SOC_EV_([0-9A-F]{4})")
 # an NPC's MsgSet line (soc_npcs): _N<npc>_<n>, Toy Town's _N<npc>_P<pattern>_<n>
 MSGSET_KEY = re.compile(r"_N(\d\d)(?:_P(\d))?_\d+$")
@@ -52,9 +51,17 @@ KEY_TABLES = (
     ("MSG_SOC_ARMOR_", "items"),
     ("MSG_SOC_KEY_", "items"),
     ("MSG_MAP_NAME_SOC_0", "dungeons"),
+    ("MSG_SOC_CHOICE_", CHOICE_TABLE),
 )
 # tables whose index is the number at the key's end
-NUMBERED_TABLES = frozenset({"monsters", "spells"})
+NUMBERED_TABLES = frozenset({"monsters", "spells", CHOICE_TABLE})
+# the items table's kinds: two of a kind can be described alike in one language and not in another
+ITEM_KINDS = (
+    ("MSG_SOC_KEY_", layout.FIRST_NAME["key_item"]),
+    ("MSG_SOC_ITEM_", layout.FIRST_NAME["item"]),
+    ("MSG_SOC_WEAPON_", layout.FIRST_NAME["weapon"]),
+    ("MSG_SOC_ARMOR_", layout.FIRST_NAME["armor"]),
+)
 
 
 @dataclass(frozen=True)
@@ -106,31 +113,10 @@ def canon(text: str) -> str:
     return " ".join(PLACEHOLDER.sub("§", text).split())
 
 
-def page_text(gba: str, lang: str, keep_lists: bool = False) -> str:
-    """A ROM line as FF1 PR writes it in ``lang``: a blank line starts a new box; within a box
-    lines run on, except in Japanese and (``keep_lists``) in a box listing "%s: %d" lines."""
-    if lang == "de":
-        gba = GERMAN_BREAK.sub(r"\1\2", gba).replace("-\n", "-")
-    pages = []
-    for part in BLANK_LINES.split(gba.strip()):
-        lines = [" ".join(line.split()) for line in part.split("\n") if line.strip()]
-        if lang == "ja":
-            page = LINE_BREAK.join(
-                line.rstrip() for line in part.strip("\n").split("\n")
-            )
-        elif keep_lists and "%s" in part:
-            page = LINE_BREAK.join(lines)
-        else:
-            page = " ".join(lines)
-        if page:
-            pages.append(page)
-    return PAGE_BREAK.join(pages)
-
-
 def name_text(name: str, lang: str) -> str:
     """A name (item, monster, dungeon) as one line, without its icon."""
     name = LEADING_TAGS.sub("", name)
-    return name.replace("\n", "") if lang == "ja" else " ".join(name.split())
+    return name.replace("\n", "") if lang == "ja" else one_line(name)
 
 
 GIL_TABLE = "chest_gil"  # the extractor's word after a chest's gil amount (text_langs.GIL_TABLE)
@@ -154,9 +140,9 @@ def fill(built: str, source: str, target: str, lang: str) -> str:
         LEADING_TAGS.sub("", target),
     )
     if "\n" not in source and "\n" not in target:
-        return prefix + (body if lang == "ja" else " ".join(body.split()))
+        return prefix + (body if lang == "ja" else body.strip())
     keep = LINE_BREAK in built.replace(PAGE_BREAK, "")
-    return prefix + page_text(body, lang, keep_lists=keep)
+    return prefix + windows(body, lang, keep_lists=keep)
 
 
 def _read(path: Path) -> Any:
@@ -211,6 +197,9 @@ def _narrow(key: str, refs: list[Ref], hints: set[int] | None) -> list[Ref]:
     m = KEY_NUMBER.search(key)
     if m and table in NUMBERED_TABLES:
         refs = [r for r in refs if r.index == int(m.group(1))] or refs
+    first = next((n for start, n in ITEM_KINDS if key.startswith(start)), None)
+    if m and first is not None:
+        refs = [r for r in refs if r.index == first + int(m.group(1))] or refs
     if hints:
         refs = [r for r in refs if r.table != DIALOGUE or r.index in hints] or refs
     return refs

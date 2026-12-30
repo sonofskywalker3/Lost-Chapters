@@ -28,7 +28,7 @@ FULLWIDTH_TO_ASCII = 0xFEE0
 IDEOGRAPHIC_SPACE = 0x3000
 # Longer than any string in the game; guards against a bad pointer.
 MAX_STRING_BYTES = 4096
-# Shift-JIS punctuation the game draws as plain ASCII marks.
+# Shift-JIS punctuation by the mark the game draws for it.
 _PUNCTUATION = {
     0x2019: "'",
     0x2018: "'",
@@ -36,6 +36,8 @@ _PUNCTUATION = {
     0x201D: '"',
     0x2212: "-",
     0x2015: "-",
+    # 0x815D: a hyphen by its code; the game's font draws a long dash, which FF1 PR writes too
+    0x2010: "—",
     0xFFE5: "\\",
 }
 

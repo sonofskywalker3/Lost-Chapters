@@ -2,4 +2,4 @@
 machine from their own game and ROM."""
 
 PROGRAM = "Lost Chapters"
-VERSION = "0.1.3"
+VERSION = "0.1.4"

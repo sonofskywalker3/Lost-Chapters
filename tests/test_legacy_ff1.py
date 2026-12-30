@@ -74,10 +74,10 @@ def block(kind: int, count: int, payload: bytes) -> bytes:
 def test_text_folds_fullwidth_and_keeps_unknown_codes() -> None:
     image = Image()
     fullwidth_a = "Ａ".encode("shift_jis")
-    start = image.store(b"\x87\x4f" + fullwidth_a + b"b\x81\x40c\x00")
+    start = image.store(b"\x87\x4f" + fullwidth_a + b"b\x81\x40c\x81\x5dd\x00")
     decoded = text.decode_string(image.rom(), start)
-    assert decoded == "{874F}Ab c"
-    assert text.strip_icon(decoded) == "Ab c"
+    assert decoded == "{874F}Ab c—d"  # drawn long
+    assert text.strip_icon(decoded) == "Ab c—d"
 
 
 def test_text_without_terminator_is_rejected() -> None:

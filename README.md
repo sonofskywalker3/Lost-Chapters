@@ -13,7 +13,7 @@ The first pack is **Soul of Chaos** for FINAL FANTASY. It is a beta.
 
 | Pack | Game | Taken from | Version |
 | --- | --- | --- | --- |
-| Soul of Chaos | FINAL FANTASY (I) | Dawn of Souls, Game Boy Advance | 0.1.3 beta |
+| Soul of Chaos | FINAL FANTASY (I) | Dawn of Souls, Game Boy Advance | 0.1.4 beta |
 
 There is no game content in this download. The installer reads your own copy of the Pixel Remaster
 and your own copy of Dawn of Souls, and builds the pack on your computer from those.
@@ -70,15 +70,17 @@ Three things people may take for faults:
 
 ## Languages
 
-The installer asks which language you play the game in, and tells you if your ROM doesn't have it. The European ROM
-puts in all five of its languages, and the game's own language setting decides which one you see. If the game is set to a
-language your ROM doesn't have, the new text is in English, or in Japanese with the Japanese ROM.
+The installer asks for your ROM first, and then which of its languages you play the game in. The European ROM puts in
+all five of its languages, and the game's own language setting decides which one you see. If the game is set to a language
+your ROM doesn't have, the new text is in English, or in Japanese with the Japanese ROM.
 
-The text is the original's own, so the European English is not quite the same as the American. It was written for a Game
-Boy Advance screen, and the languages other than American English have only had a short look in the game so far. **Some
-text boxes may overflow or break in odd places.** The ones I know of are in the notes of each
-[release](https://github.com/sonofskywalker3/Lost-Chapters/releases). If you find another, please tell me the language and
-where it was, with a screenshot if you can.
+The text is the original's own, so the European English is not quite the same as the American. Long speeches go on to the
+next text box where Dawn of Souls does it. Some boxes end in the middle of a sentence, because the original's do too.
+
+**The languages other than American English have only had a spot check in the game so far, and no whole dungeon has been
+played in them.** What I know is in the notes of each [release](https://github.com/sonofskywalker3/Lost-Chapters/releases).
+If a line is cut off, missing or in the wrong language, please tell me the language and where it was, with a screenshot if
+you can.
 
 ## Steam
 
@@ -103,11 +105,11 @@ This is for the PC version only. It does not work on Switch or any other console
 ## Install
 
 1. **Back up your saves.** See [Saves](#saves).
-2. Download `LostChapters-0.1.3.zip` (about 71 MB) from
+2. Download `LostChapters-0.1.4.zip` (about 71 MB) from
    [Releases](https://github.com/sonofskywalker3/Lost-Chapters/releases) and unpack it into a folder of its own.
 3. Close the game and start `LostChapters.exe`. Windows will probably warn you: see
    [The Windows warning](#the-windows-warning).
-4. Choose your game (the installer usually finds it by itself), tick Soul of Chaos, choose your language and your ROM,
+4. Choose your game (the installer usually finds it by itself), tick Soul of Chaos, choose your ROM and your language,
    choose where your saves go, and press Install. It took about 5 minutes on my computer. A slower computer needs longer.
 5. Start the game as you always do. **The first start is slow**, several minutes on some computers,
    and needs the internet: the mod loader prepares itself once. Leave it alone until the title screen comes up.
@@ -137,7 +139,7 @@ Windows may show a blue box saying it protected your PC from an unknown publishe
 have the file I published, open PowerShell in the folder with the zip and run
 
 ```
-Get-FileHash .\LostChapters-0.1.3.zip
+Get-FileHash .\LostChapters-0.1.4.zip
 ```
 
 It should show the SHA-256 in the notes of [the release](https://github.com/sonofskywalker3/Lost-Chapters/releases) you downloaded.
@@ -255,7 +257,7 @@ tell you how all of it feels just yet, but so far it's just like I remember. Tel
 off to you in the comments/issues.
 
 All of this was on the Microsoft Store version, 1.2.1.0, and nearly all of it in English, with the USA ROM. The packs
-built from the European and the Japanese ROM were compared with those ROMs file by file, but only looked at briefly in the
+built from the European and the Japanese ROM were compared with those ROMs file by file, but only spot-checked in the
 game. On Steam, one player has played through the first dungeon with 0.1.1, and nothing past that has been
 tried. Not tested at all: Steam Deck, Linux.
 

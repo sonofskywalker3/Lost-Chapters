@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -92,10 +93,14 @@ REPORT_SAVED = (
 CLOSE_BUSY = "The work is not finished. Stop it and close?"
 NO_GAME = "FINAL FANTASY (Pixel Remaster) was not found on this PC. Choose its folder yourself."
 LANGUAGE_QUESTION = "Which language do you play the game in?"
+ROM_WHY = (
+    "The mod's text comes from your ROM, so choose one that holds the language you play in. The USA release holds "
+    "English; the European one English, German, French, Italian and Spanish; the Japanese one Japanese."
+)
+ROM_CHOOSE = "Please choose your ROM first."
 LANGUAGE_WHY = (
-    "The mod's text comes from your ROM, so your ROM must hold that language. The USA release holds English; the "
-    "European one English, German, French, Italian and Spanish; the Japanese one Japanese. If your game is set to a "
-    "language that is not here, choose one of these: the mod's text is then in the first language of your ROM."
+    "Only the languages of the ROM are listed. If your game is set to another one, choose one of these: the mod's "
+    "text is then in the first language of the ROM."
 )
 LANGUAGE_CHOOSE = "Please choose first which language you play the game in."
 ROM_PACKED = "This is a packed file. Unpack it first and choose the .gba file in it."
@@ -175,20 +180,12 @@ def rom_lacks(release: Release, pack: Pack, language: str) -> str:
     )
 
 
-def rom_or_language(release: Release, language: str) -> str:
-    """Asked when the ROM just chosen does not hold the language chosen before."""
-    if len(release.languages) == 1:
-        take = f"use this ROM and play in {names(release.languages)}"
-    else:
-        take = "use this ROM and choose the language again"
-    return (
-        f"This is {release.label}. Its text is in {names(release.languages)}, not in {LANGUAGES[language]}, which "
-        f"you chose.\n\nPress OK to {take}, or Cancel to choose another ROM."
-    )
-
-
-def rom_right(release: Release) -> str:
-    return f"This is {release.label}: the mod's text will be in {names(release.languages)}."
+def rom_right(release: Release, before: str = "") -> str:
+    """``before``: the language chosen until now."""
+    text = f"This is {release.label}: the mod's text will be in {names(release.languages)}."
+    if before and before not in release.languages:
+        text += f" It does not hold {LANGUAGES[before]}, which was chosen before."
+    return text
 
 
 def rom_of_another_game(title: str, pack: Pack) -> str:
@@ -330,8 +327,11 @@ UNFINISHED = (
 
 
 def kept_note(kept: list[Path]) -> str:
-    places = {str(p) for p in kept}
+    folder = Path(os.path.commonpath([p.parent for p in kept]))
+    files = sorted({p.relative_to(folder).as_posix() for p in kept})
+    more = len(files) - NAMED
     return (
-        "Files that were not this program's, or that were changed, were moved here, not deleted:\n"
-        + "\n".join(sorted(places))
+        f"Files that were not this program's, or that were changed, were moved to {folder}, not deleted:\n"
+        + "\n".join(files[:NAMED])
+        + (f"\nand {more} more, all in that folder" if more > 0 else "")
     )

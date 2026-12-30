@@ -2327,10 +2327,65 @@ def test_a_gba_shop_becomes_one_product_group_its_npcs_open() -> None:
     assert shops.group(1) == 31 and shops.group_rows[1] == ["31", "M"]
 
 
+INN_KEYS = {626: "K_ASK", 261: "K_NIGHT", 259: "K_NO", 262: "K_POOR"}
+
+
+def test_an_inns_and_the_chapels_words_are_their_events_own() -> None:
+    import soc_inns
+
+    said = [
+        (265, "Raise %2?"),
+        (260, "%1 gil for\n%2."),
+        (263, "Whom?"),  # said by FF1 PR's command
+        (260, "%1 gil for\n%2."),  # said again on the event's other way
+        (257, "Arise!"),
+        (262, "Too poor."),
+        (264, "None fallen."),
+    ]
+    commands = [{"op": "load_text", "text": n, "string": s} for n, s in said]
+    own = soc_inns.event_lines(0x138A, commands)
+    assert own.text == {
+        "MSG_SOC_EV_138A_0": "Raise (SITAI)?",
+        "MSG_SOC_EV_138A_1": "(KINGAKU) gil for (SITAI).",
+        "MSG_SOC_EV_138A_2": "Whom?",
+        "MSG_SOC_EV_138A_4": "Arise!",
+        "MSG_SOC_EV_138A_5": "Too poor.",
+        "MSG_SOC_EV_138A_6": "None fallen.",
+    }
+    assert {*soc_inns.CHAPEL_LINES.values(), soc_inns.ASK_WHOM} == set(own.keys)
+
+
+def test_the_chapels_command_carries_the_line_that_asks_whom(tmp_path: Path) -> None:
+    import soc_events
+    import soc_inns
+    import soc_tilesets
+
+    group, name, script = soc_inns.CHAPEL_TEMPLATE
+    commands = [
+        soc_events.mnemonic("Nop"),
+        soc_events.mnemonic("SysCall", strings=("教会：人数確認",)),
+        soc_events.mnemonic("SysCall", strings=(soc_inns.CHOOSE_FALLEN,)),
+        soc_events.mnemonic("Msg", strings=("MSG_MAP0A01_05",)),
+    ]
+    commands[0]["operands"]["sValues"] = []
+    path = soc_tilesets.res(tmp_path, group) / name / f"{script}.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(soc_events.script(commands)), encoding="utf-8")
+    keys = {soc_inns.ASK_WHOM: "K_WHOM", soc_inns.ARISE: "K_ARISE"}
+    made = soc_inns.chapel_script(tmp_path, keys)["Mnemonics"]
+    said = [m["operands"]["sValues"][:2] for m in made]
+    assert said == [
+        [],
+        ["教会：人数確認", ""],
+        [soc_inns.CHOOSE_FALLEN, "K_WHOM"],
+        ["K_ARISE", ""],
+    ]
+
+
 def test_an_inn_charges_its_price_rests_and_puts_the_party_outside() -> None:
     import soc_inns
 
-    body = soc_inns.inn_script((955, 3))[0]["Mnemonics"]
+    body = soc_inns.inn_script((955, 3), INN_KEYS)[0]["Mnemonics"]
     ops = [m["mnemonic"] for m in body]
     charge = [m for m in body if m["mnemonic"] in ("SetGilTag", "RemoveGil")]
     assert {m["operands"]["iValues"][0] for m in charge} == {soc_inns.INN_PRICE_GROUP}
@@ -2342,13 +2397,13 @@ def test_an_inn_charges_its_price_rests_and_puts_the_party_outside() -> None:
     # Dawn of Souls' Reject before the refusal, its Cashier before the good-night line
     refused, paying = body[branches[1] + 1], body[paid + 1]
     assert refused["operands"]["iValues"][0] == soc_inns.SE_REJECT
-    assert body[branches[1] + 2]["operands"]["sValues"][0] == soc_inns.NO_GIL
+    assert body[branches[1] + 2]["operands"]["sValues"][0] == INN_KEYS[soc_inns.NO_GIL]
     assert (
         ops[paid] == "Nop" and paying["operands"]["iValues"][0] == soc_inns.SE_CASHIER
     )
     # the line comes 30 frames on: the wait for the Cashier does not hold
     assert ops[paid + 2] == "Wait"
-    assert body[paid + 3]["operands"]["sValues"][0] == soc_inns.GOOD_NIGHT
+    assert body[paid + 3]["operands"]["sValues"][0] == INN_KEYS[soc_inns.GOOD_NIGHT]
     rest = ops[paid:]
     assert rest.index("RecoveryHP") < rest.index("ChangeMap")
     assert "AddTelepoCache" not in ops  # Dawn of Souls sets no warp point
@@ -2362,7 +2417,7 @@ def test_an_inn_charges_its_price_rests_and_puts_the_party_outside() -> None:
             {"op": "move_party", "tiles": 4, "direction": "right"},
         ]
     )
-    walked = soc_inns.inn_script((955, 3), walk)[0]["Mnemonics"]
+    walked = soc_inns.inn_script((955, 3), INN_KEYS, walk)[0]["Mnemonics"]
     call = next(m for m in walked if m["mnemonic"] == "Call")["operands"]["iValues"][0]
     # the picture's puppet walks beside the leader's, so the beds are in the picture
     puppets = [walked[call + n]["operands"]["iValues"][1] for n in (1, 2)]
@@ -2419,7 +2474,7 @@ def test_an_inns_rest_scene_is_played_by_the_party_puppets_with_the_shifts_cued(
             c(168, "end"),
         ]
     }
-    script, cues = soc_inns.inn_script((955, 3), None, event)
+    script, cues = soc_inns.inn_script((955, 3), INN_KEYS, None, event)
     body = script["Mnemonics"]
     ops = [m["mnemonic"] for m in body]
     iv = [m["operands"].get("iValues", []) for m in body]
@@ -3726,10 +3781,8 @@ def test_a_chest_that_runs_an_event_is_opened_by_the_talk_and_again_after_the_wi
 def test_trial_templates_keep_the_kind_lines_apart() -> None:
     import soc_trial
 
-    text = soc_trial.template_text(
-        "Welcome.\n\nFace them:\n%s: %d\n%s: %d\nGo on\nnow."
-    )
-    assert text == "Welcome.<P>\\nFace them:\\n%s: %d\\n%s: %d\\nGo on\\nnow."
+    text = soc_trial.template_text("Welcome.\n\n\n%s: %d\n%s: %d\n%s: %d\nGo on\nnow.")
+    assert text == "Welcome.<P>\\n%s: %d\\n%s: %d\\n%s: %d<P>\\nGo on now."
 
 
 def test_the_trial_commands_translate_to_flags_puppets_and_battles() -> None:
@@ -4343,11 +4396,12 @@ def test_the_oasis_plays_ff1_prs_airship_scene_and_comes_back_to_the_palm() -> N
             m("SetPuppet", (0, -1001, 7)),
         ]
     }
-    scene = soc_world.airship_scene(part1, part3, 899, 0x95, 929, 7)
+    scene = soc_world.airship_scene(part1, part3, 899, 0x95, 929, 7, "K_SHIP")
     assert sorted(scene) == ["sc_soc_airship_95_1", "sc_soc_airship_95_3"]
     stop, to3 = (x["operands"] for x in scene["sc_soc_airship_95_1"]["Mnemonics"][:2])
     assert to3["iValues"][:2] == [899, 1] and to3["sValues"][0] == "sc_soc_airship_95_3"
     after = scene["sc_soc_airship_95_3"]["Mnemonics"]
+    assert after[0]["operands"]["sValues"][0] == "K_SHIP"  # the event's own line
     back = after[5]["operands"]
     assert back["iValues"][:2] == [929, 7] and back["sValues"][0] == ""
     # Dawn of Souls pauses the map's music for the scene and brings it back before the last fade
@@ -8393,7 +8447,7 @@ def test_every_id_a_released_save_can_hold_has_a_row_to_move_to() -> None:
     import soc_oldids
 
     contents, monsters = soc_oldids.contents(), soc_oldids.monsters()
-    assert (len(contents), len(monsters)) == (110, 75)
+    assert (len(contents), len(monsters)) == (109, 75)
     rows = [[str(new), f"NAME_{new}"] for new in contents.values()]
     kinds = [[str(new), f"NAME_{new}"] for new in monsters.values()]
     plan = soc_oldids.plan(rows, kinds)

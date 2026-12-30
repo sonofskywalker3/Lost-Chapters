@@ -44,6 +44,7 @@ import soc_inns
 import soc_inputs
 import soc_kaipo
 import soc_lampglow
+import soc_languages
 import soc_languages_words as words
 import soc_layout
 import soc_monsters
@@ -918,8 +919,8 @@ def add_airship_scene(export: Path, mod: ModWriter, the_plan: Plan) -> None:
         # own row has none (0), and a map change to another song stops the one playing
         spec.row.update(map_music(p.gba))
         flag = soc_world.vehicles(p.gba.get("init_commands", [])).get("airship_flag")
-        palms = [(n["x"], n["y"]) for n in p.gba["npcs"] if n["event"] in OASIS_EVENTS]
-        if flag is None or not palms:
+        palm = next((n for n in p.gba["npcs"] if n["event"] in OASIS_EVENTS), None)
+        if flag is None or palm is None:
             continue
         unsprited = sorted(
             n.get("sprite", -1)
@@ -939,13 +940,18 @@ def add_airship_scene(export: Path, mod: ModWriter, the_plan: Plan) -> None:
             )
         # back on the side of the palm the party left, facing it: the plugin's OasisReturn.cs picks
         # the point; the script alone leads to the first
-        sides = soc_world.stand_cells(p.gba, palms[0])
+        sides = soc_world.stand_cells(p.gba, (palm["x"], palm["y"]))
         p.facing.update(sides)
         p.palm_returns = [[*cell, p.point(cell)] for cell in sides]
         point = p.palm_returns[0][2]
         parts = [_read(res / f"{part}.json") for part in soc_world.SCENE_PARTS]
         scene = soc_world.airship_scene(
-            *parts, soc_world.SCENE_MAP, p.gba_id, p.spec.map_id, point
+            *parts,
+            soc_world.SCENE_MAP,
+            p.gba_id,
+            p.spec.map_id,
+            point,
+            soc_world.obtained_key(palm["event"]),
         )
         first = soc_world.scene_name(p.gba_id, soc_world.SCENE_PARTS[0])
         if not soc_world.send_to_scene(
@@ -2021,7 +2027,10 @@ def group_maps(export: Path, group: str) -> list[tuple[dict[str, Any], dict[str,
 # (soc_flags: clear of every bit FF1 PR uses)
 CHEST_FLAGS = soc_flags.NUMBERED_CHEST_FLAGS
 # FF1 PR's choice window's Yes and No (system text) -> Dawn of Souls' Right / Left (0x63 mode 1)
-RIGHT_LEFT_WORDS = {"MSG_SYSTEM_003": "Right", "MSG_SYSTEM_004": "Left"}
+RIGHT_LEFT_KEYS = {
+    "MSG_SYSTEM_003": "MSG_SOC_CHOICE_0",
+    "MSG_SYSTEM_004": "MSG_SOC_CHOICE_1",
+}
 
 
 ChestRecord = tuple[int, int, dict[str, Any], bool]  # x, y, GBA content, in the tiles
@@ -2623,8 +2632,12 @@ def build(
     # Dawn of Souls' Right / Left choice (plugins/SoulOfChaos/Choices.cs): FF1 PR's Yes and No keys
     visits["right_left"] = {
         "flag": soc_flags.RIGHT_LEFT_FLAG,
-        "words": RIGHT_LEFT_WORDS,
+        "words": RIGHT_LEFT_KEYS,
     }
+    choice = soc_languages.load(gba_dir, soc_inputs.rom_languages(gba_dir)[0])[
+        soc_languages.CHOICE_TABLE
+    ]
+    add_text(mod, export, dict(zip(RIGHT_LEFT_KEYS.values(), choice, strict=True)))
     # Rivertown's shop by depth (plugins/SoulOfChaos/Shops.cs)
     visits["depth_shops"] = {
         str(g): {"groups": gs, "floors_each": soc_shops.FLOORS_PER_SHOP}
@@ -3601,11 +3614,19 @@ def add_npcs(
             for name, data, npc_of in variants:
                 if name not in p.thing_scripts:
                     outside = soc_inns.outside_of(data["commands"], change_map)
+                    own = (
+                        soc_inns.event_lines(event, data["commands"])
+                        if event in soc_inns.INN_EVENTS | soc_inns.CHAPEL_EVENTS
+                        else soc_inns.Lines({}, {})
+                    )
                     if event in soc_inns.INN_EVENTS and outside is not None:
                         inn, cues = soc_inns.inn_script(
-                            outside, soc_inns.bed_walk(data["commands"]), data
+                            outside,
+                            own.keys,
+                            soc_inns.bed_walk(data["commands"]),
+                            data,
                         )
-                        tr = soc_npcs.Translated(scripts={name: inn})
+                        tr = soc_npcs.Translated(scripts={name: inn}, text=own.text)
                         if cues:
                             PUPPET_DRIFTS[str(p.spec.map_id)] = cues
                     elif (warp := route_warp(p.gba, data, change_map)) is not None or (
@@ -3620,7 +3641,8 @@ def add_npcs(
                         tr = soc_npcs.Translated(scripts={name: warp})
                     elif event in soc_inns.CHAPEL_EVENTS:
                         tr = soc_npcs.Translated(
-                            scripts={name: soc_inns.chapel_script(export)}
+                            scripts={name: soc_inns.chapel_script(export, own.keys)},
+                            text=own.text,
                         )
                     else:
                         tr = soc_npcs.translate(

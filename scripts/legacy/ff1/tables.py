@@ -32,6 +32,11 @@ def _name_record(rom: Rom, kind: str, index: int) -> int:
     return where(rom).name_table + region_of(rom).name_record_size * number
 
 
+def _name_pointer(rom: Rom, kind: str, index: int) -> int:
+    """Where the pointer to its name is."""
+    return _name_record(rom, kind, index) + region_of(rom).name_at
+
+
 def monster_name(rom: Rom, monster_id: int) -> str:
     return name_at_pointer(rom, where(rom).monster_name_table + 4 * monster_id)
 
@@ -43,7 +48,7 @@ def spell_name(rom: Rom, spell_id: int) -> str:
 
 def content_name(rom: Rom, kind: str, index: int) -> str:
     """Name of a key item, item, weapon or armour piece."""
-    return strip_icon(name_at_pointer(rom, _name_record(rom, kind, index)))
+    return strip_icon(name_at_pointer(rom, _name_pointer(rom, kind, index)))
 
 
 def _description(rom: Rom, kind: str, index: int) -> str:
@@ -316,7 +321,7 @@ def read_armor_row(rom: Rom, base: int) -> Row:
 
 
 def read_weapon(rom: Rom, weapon_id: int) -> Row:
-    raw_name = name_at_pointer(rom, _name_record(rom, "weapon", weapon_id))
+    raw_name = name_at_pointer(rom, _name_pointer(rom, "weapon", weapon_id))
     row: Row = {
         "id": weapon_id,
         "name": content_name(rom, "weapon", weapon_id),
@@ -333,7 +338,7 @@ def read_weapon(rom: Rom, weapon_id: int) -> Row:
 
 
 def read_armor(rom: Rom, armor_id: int) -> Row:
-    raw_name = name_at_pointer(rom, _name_record(rom, "armor", armor_id))
+    raw_name = name_at_pointer(rom, _name_pointer(rom, "armor", armor_id))
     row: Row = {
         "id": armor_id,
         "name": strip_icon(raw_name),

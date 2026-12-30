@@ -6,15 +6,24 @@ run the main game's inn and chapel routines at 1000 gil (the per-map price, ROM 
 warp point being set; the chapel revives the fallen. FF1 PR has the same two flows as scripts
 (Cornelia's inn ``sc_sty_20021_1``, chapel ``sc_chu_0001``, FF1 PR 1.2.1.0): they charge the
 ``coefficient`` of the product whose group is their price operand (inns 101-107, chapels
-201-206). Here they charge a new 1000-gil group each. The inn keeps the PR inn's lines (the same
-words as Dawn of Souls'), its rest and its music, without its walk to the beds (set for
-Cornelia's room) and without ``AddTelepoCache``, as Dawn of Souls sets no warp point.
+201-206). Here they charge a new 1000-gil group each. The inn keeps the PR inn's window, its rest and
+its music, without its walk to the beds (set for Cornelia's room) and without ``AddTelepoCache``, as
+Dawn of Souls sets no warp point.
+
+The words are the event's own lines in the ROM's languages (``event_lines``), not FF1 PR's
+``MSG_MAP0A01_*``: those say the same in the USA ROM's inns, and something else in most other languages.
+FF1 PR fills ``(KINGAKU)`` (the price of the last SetGilTag) and ``(SITAI)`` (the
+fallen member) in every message, whatever its key (MessageManager.GetMessage, 1.2.1.0). One line's key is
+in FF1 PR's code: whom to raise, said by its command for the choice of members (``CHOOSE_FALLEN``). The
+chapel's script carries the event's key beside that command, and the plugin has it said (``Raising.cs``);
+without the plugin the line is FF1 PR's.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -28,12 +37,24 @@ INN_PRICE_GROUP = soc_ids.first("product_group", "price")
 CHAPEL_PRICE_GROUP = INN_PRICE_GROUP + 1
 CHAPEL_TEMPLATE = ("map_20021", "Map_20021_7", "sc_chu_0001")
 PR_CHAPEL_PRICE_GROUP = 201
-ASK, DECLINE, GOOD_NIGHT, NO_GIL = (
-    "MSG_MAP0A01_01",
-    "MSG_MAP0A01_02",
-    "MSG_MAP0A01_03",
-    "MSG_MAP0A01_04",
-)
+# the inns' and the chapel's lines, by their dialogue number (the same in every ROM)
+ASK, DECLINE, GOOD_NIGHT, NO_GIL = 626, 259, 261, 262
+NONE_FALLEN, ONE_FALLEN, RAISE_PRICE, ARISE = 264, 265, 260, 257
+# FF1 PR's chapel script's lines -> the event's
+CHAPEL_LINES = {
+    "MSG_MAP0A01_04": NO_GIL,
+    "MSG_MAP0A01_05": ARISE,
+    "MSG_MAP0A01_06": RAISE_PRICE,
+    "MSG_MAP0A01_08": NONE_FALLEN,
+    "MSG_MAP0A01_09": ONE_FALLEN,
+}
+# The line that asks whom to raise: the command names MSG_MAP0A01_07 itself, for every chapel. It reads its
+# name alone of its texts (External.Misc.SystemCall, FF1 PR 1.2.1.0): the next place is the plugin's
+ASK_WHOM = 263
+CHOOSE_FALLEN = "教会：対象選択"
+OWN_LINE_PLACE = 1
+# what Dawn of Souls fills by number -> what FF1 PR fills
+FIELDS = {"%1": "(KINGAKU)", "%2": "(SITAI)"}
 INN_BGM = 80  # the PR inn's rest jingle
 INN_SCENE_REFERENCE = (
     "pr: sc_sty_20021_1"  # the scene ends in FF1 PR's own inn order (soc_event_audit)
@@ -45,6 +66,31 @@ CASHIER_PAUSE_FRAMES = 30  # after the Cashier has ended, before the good-night 
 REMOVE_ALL_CONDITIONS = 4  # the PR inn's RemoveCondition operand
 PAID = 1  # MapLocalVariable after RemoveGil when the party could pay (the PR inn's own test)
 SELECTION, LOCAL = "MessageSelection", "MapLocalVariable"
+
+
+@dataclass(frozen=True)
+class Lines:
+    """An event's own lines: the key of each dialogue number, and the text of each key."""
+
+    keys: dict[int, str]
+    text: dict[str, str]
+
+
+def event_lines(event: int, commands: list[dict[str, Any]]) -> Lines:
+    """The lines of an inn's or chapel's event, keyed by their place in it as a translated event's are
+    (soc_npcs.translate). A line the event says twice, on two ways through it, has its first place."""
+    keys: dict[int, str] = {}
+    text: dict[str, str] = {}
+    said = [c for c in commands if c["op"] == "load_text"]
+    for n, c in enumerate(said):
+        if c["text"] in keys:
+            continue
+        key = keys[c["text"]] = f"MSG_SOC_EV_{event:04X}_{n}"
+        line = soc_events.pr_text(c["string"])
+        for theirs, ours in FIELDS.items():
+            line = line.replace(theirs, ours)
+        text[key] = line
+    return Lines(keys, text)
 
 
 def _branch(value: int, var: str) -> dict[str, Any]:
@@ -84,10 +130,11 @@ BED_FACING, BED_PAUSE_FRAMES = "down", 38
 
 def inn_script(
     outside: tuple[int, int],
+    keys: dict[int, str],
     walk: list[tuple[str, int]] | None = None,
     event: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, list[list[int]]]]]:
-    """Ask, charge, walk to the bed (``walk``, Dawn of Souls' route), face down and pause, play the
+    """Ask (``keys``: the event's lines), charge, walk to the bed (``walk``, Dawn of Souls' route), face down and pause, play the
     rest scene of ``event`` (soc_inn_scene: the stand-ins, the dark, the heal, the wake), and put
     the party at ``outside`` (PR map, arrival point). Also the scene's puppet drift cues (for
     puppet_drifts.json). Dawn of Souls keeps the town's music until the scene fades it at bedtime."""
@@ -98,23 +145,23 @@ def inn_script(
     body = [
         m("Nop", label="Main"),
         m("SetGilTag", (INN_PRICE_GROUP,)),
-        m("Msg", strings=(ASK,)),
+        m("Msg", strings=(keys[ASK],)),
         m("Select"),
         _branch(0, SELECTION),  # yes: on to the charge (patched below)
-        m("Msg", strings=(DECLINE,)),
+        m("Msg", strings=(keys[DECLINE],)),
         m("Exit"),
         m("Nop"),  # 7: yes
         m("RemoveGil", (INN_PRICE_GROUP,)),
         _branch(PAID, LOCAL),  # paid: on to the rest (patched below)
         m("PlaySE", (SE_REJECT, SE_ONCE, SE_NOT_KEPT)),  # Dawn of Souls' Reject (0x66)
-        m("Msg", strings=(NO_GIL,)),
+        m("Msg", strings=(keys[NO_GIL],)),
         m("Exit"),
         m("Nop"),  # 13: paid
         m(
             "PlaySE", (SE_CASHIER, SE_ONCE, SE_NOT_KEPT)
         ),  # Dawn of Souls' Cashier (0x74); its wait does not hold (soc_event_kinds.EFFECT_WAIT_MODE)
         *soc_event_kinds.delay({"frames": CASHIER_PAUSE_FRAMES}),
-        m("Msg", strings=(GOOD_NIGHT,)),
+        m("Msg", strings=(keys[GOOD_NIGHT],)),
         m("MsgClose"),
         *([m("Call", (0,))] if walk else []),
         *soc_event_kinds.delay({"frames": BED_PAUSE_FRAMES}),
@@ -152,8 +199,8 @@ def inn_script(
     return soc_events.script(body), cues
 
 
-def chapel_script(export: Path) -> dict[str, Any]:
-    """FF1 PR's own chapel, charging the 1000-gil group."""
+def chapel_script(export: Path, keys: dict[int, str]) -> dict[str, Any]:
+    """FF1 PR's own chapel, charging the 1000-gil group and saying the event's lines (``keys``)."""
     import soc_tilesets
 
     group, name, script = CHAPEL_TEMPLATE
@@ -168,6 +215,11 @@ def chapel_script(export: Path) -> dict[str, Any]:
             ints = mn["operands"]["iValues"]
             if ints and ints[0] == PR_CHAPEL_PRICE_GROUP:
                 ints[0] = CHAPEL_PRICE_GROUP
+        if mn["mnemonic"] == "Msg":
+            said = mn["operands"]["sValues"]
+            said[0] = keys[CHAPEL_LINES[said[0]]]
+        if mn["operands"]["sValues"][:1] == [CHOOSE_FALLEN]:
+            mn["operands"]["sValues"][OWN_LINE_PLACE] = keys[ASK_WHOM]
     return out
 
 

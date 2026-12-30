@@ -20,7 +20,10 @@ internal static class Choices
 {
     private const string DataFile = "visits.json";
     private static int flag = -1;
+    // FF1 PR's Yes and No keys -> the keys of the event's words, in the player's language (the ROM's own)
     private static readonly Dictionary<string, string> words = new(StringComparer.Ordinal);
+    // the words last put on the labels: they go back to Yes / No even if the language has changed since
+    private static readonly Dictionary<string, string> shown = new(StringComparer.Ordinal);
 
     internal static void Install(Harmony harmony, string modFolder)
     {
@@ -70,16 +73,21 @@ internal static class Choices
             }
             bool on = DataStorage.Instance?.Get(DataStorage.Category.kScenarioFlag1, flag) == 1;
             var swap = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var (key, word) in words)
+            foreach (var (key, wordKey) in words)
             {
-                string system = mm.GetMessage(key, true);
+                string system = mm.GetMessage(key, true), word = mm.GetMessage(wordKey, true);
                 if (on)
                 {
                     swap[system] = word;
+                    shown[key] = word;
                 }
                 else
                 {
                     swap[word] = system;
+                    if (shown.TryGetValue(key, out string? last))
+                    {
+                        swap[last] = system;
+                    }
                 }
             }
             int n = 0;
@@ -124,11 +132,11 @@ internal static class Choices
             {
                 return;
             }
-            foreach (var (key, word) in words)
+            foreach (var (key, wordKey) in words)
             {
                 if (message == mm.GetMessage(key, true))
                 {
-                    message = word;
+                    message = shown[key] = mm.GetMessage(wordKey, true);
                     return;
                 }
             }

@@ -52,7 +52,7 @@ CONTENT_TYPE_MASK = 0xFF
 CONTENT_ID_SHIFT = 8
 CONTENT_ID_MASK = 0xFFFF
 GIL_MASK = 0x7FFFFFFF
-EVENT_ITEM_COUNT = 38
+EVENT_ITEM_COUNT = 37  # then two bytes of zeros up to the next table (USA 0x218400)
 TRADE_RECORDS = (
     10  # the trade list's records; the ones after these are a different table
 )

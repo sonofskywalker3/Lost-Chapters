@@ -22,6 +22,7 @@ from typing import Any
 
 import soc_inputs
 import soc_languages
+import soc_pages
 
 log = logging.getLogger("soc_floor")
 
@@ -115,7 +116,7 @@ def chest_text(gba_dir: Path) -> dict[str, str]:
     gil = soc_languages.AMOUNT + rom[soc_languages.GIL_TABLE][0]
     out = {}
     for key, index in CHEST_LINES.items():
-        line = soc_languages.page_text(rom[soc_languages.DIALOGUE][index], lang)
+        line = soc_pages.windows(rom[soc_languages.DIALOGUE][index], lang)
         if not line.strip():
             raise ValueError(f"{lang}: dialogue 0x{index:X}, a chest's line, is empty")
         fill = gil if key == MSG_CHEST_GIL else ITEM_NAME
