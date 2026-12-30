@@ -110,7 +110,7 @@ This is for the PC version only. It does not work on Switch or any other console
 3. Close the game and start `LostChapters.exe`. Windows will probably warn you: see
    [The Windows warning](#the-windows-warning).
 4. Choose your game (the installer usually finds it by itself), tick Soul of Chaos, choose your ROM and your language,
-   choose where your saves go, and press Install. It took about 5 minutes on my computer. A slower computer needs longer.
+   choose where your saves go, and press Install. It took between 4 and 15 minutes on my computer. A slower one needs longer.
 5. Start the game as you always do. **The first start is slow**, several minutes on some computers,
    and needs the internet: the mod loader prepares itself once. Leave it alone until the title screen comes up.
 
