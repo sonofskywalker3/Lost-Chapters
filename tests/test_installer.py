@@ -919,6 +919,28 @@ def test_mod_saves_is_built_only_from_its_released_source(
         package_script.mod_saves(tmp_path, tmp_path, tmp_path)
 
 
+@pytest.mark.parametrize(("version", "good"), [("0.2.0", True), ("0.1.0", False)])
+def test_the_mod_saves_built_is_the_one_that_tells_the_player(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str, good: bool
+) -> None:
+    """0.1.0 could go on in the player's own saves without a word: it must not be packaged again."""
+    released = "c14d0d8daa818d6079f8694b312161271b70768a"  # the public tag v0.2.0
+    said = iter((released, ""))
+    monkeypatch.setattr(package_script, "git", lambda *_, **__: next(said))
+    monkeypatch.setattr(
+        package_script,
+        "plugin",
+        lambda _project, name, payload, _work: (payload / name).write_bytes(
+            f"MZ\0{version}+{released}\0".encode()
+        ),
+    )
+    refused = pytest.raises(SystemExit, match="is not version 0.2.0")
+    with contextlib.nullcontext() if good else refused:
+        package_script.mod_saves(tmp_path, tmp_path, tmp_path)
+    notices = (package_script.NOTICES / "README.txt").read_text("utf-8")
+    assert f"Mod Saves {package_script.MOD_SAVES_VERSION} (" in notices
+
+
 def test_the_package_needs_its_notices(package: Path) -> None:
     (package / "notices" / "BepInEx-LICENSE.txt").unlink()
     (package / check_package.OWN_LICENCE).unlink()

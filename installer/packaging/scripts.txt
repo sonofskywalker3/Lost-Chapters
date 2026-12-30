@@ -51,9 +51,17 @@ soc_bestiary.py
 soc_bosses.py
 soc_build.py
 soc_cells.py
+soc_checks.py
 soc_content.py
 soc_counts.py
 soc_deals.py
+soc_deeds.py
+soc_deeds_cmp.py
+soc_deeds_mod.py
+soc_deeds_place.py
+soc_deeds_rom.py
+soc_deeds_tables.py
+soc_deeds_who.py
 soc_dungeon.py
 soc_effects.py
 soc_encounters.py
@@ -90,6 +98,7 @@ soc_names.py
 soc_newlooks.py
 soc_newtiles.py
 soc_npcs.py
+soc_numbers_cmp.py
 soc_oldids.py
 soc_pages.py
 soc_places.py
@@ -105,6 +114,7 @@ soc_sort.py
 soc_spins.py
 soc_stairs.py
 soc_statues.py
+soc_things_cmp.py
 soc_thumbnails.py
 soc_tileanim.py
 soc_tilesets.py
@@ -112,5 +122,6 @@ soc_trial.py
 soc_visits.py
 soc_waterbed.py
 soc_watercolour.py
+soc_ways_cmp.py
 soc_weaponlooks.py
 soc_world.py

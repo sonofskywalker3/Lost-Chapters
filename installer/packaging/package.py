@@ -4,7 +4,7 @@
         --game <a copy of the game, for the check> [--proven] [--payload-only]
 
 The loader's zips are taken only when their SHA-256 is the one written down in packs.py; the names to look for are
-the releases' own. Mod Saves is built here like our plugins, from a clone of its repo at the commit its release 0.1.0
+the releases' own. Mod Saves is built here like our plugins, from a clone of its repo at the commit its release 0.2.0
 was built from. Building needs a game with BepInEx (each plugin's .csproj says how). ``--payload-only`` stops when installer/packaging/out/payload is there, which is what the program needs
 to run from source.
 """
@@ -41,8 +41,9 @@ OUT = HERE / "out"
 NOTICES = ROOT / "installer" / "notices"
 NAME = "LostChapters"
 SOURCES = ("installer", "scripts", "plugins")  # what the package is made of
-# github.com/sonofskywalker3/FFPR-ModSaves: the released ModSaves.dll 0.1.0 names this commit in itself
-MOD_SAVES_COMMIT = "d8be803c02f1f5c55d8083032221bfae88f175da"
+# github.com/sonofskywalker3/FFPR-ModSaves: the released ModSaves.dll 0.2.0 names this commit in itself
+MOD_SAVES_COMMIT = "c14d0d8daa818d6079f8694b312161271b70768a"
+MOD_SAVES_VERSION = "0.2.0"
 PYINSTALLER = "pyinstaller==6.22.3"
 # not needed, and kept out so that the program cannot go online and carries no OpenSSL
 LEFT_OUT = (
@@ -144,6 +145,9 @@ def mod_saves(source: Path, payload: Path, work: Path) -> None:
     if at != MOD_SAVES_COMMIT or git("status", "--porcelain", cwd=source):
         raise SystemExit(f"{source} is not Mod Saves at {MOD_SAVES_COMMIT}, unchanged")
     plugin(source / "src" / "ModSaves", MOD_SAVES, payload, work)
+    said = f"{MOD_SAVES_VERSION}+{MOD_SAVES_COMMIT}"  # the version the build writes into the plugin
+    if said.encode() not in (payload / MOD_SAVES).read_bytes():
+        raise SystemExit(f"the {MOD_SAVES} built is not version {said}")
 
 
 def make_payload(args: argparse.Namespace, source: str, payload: Path) -> None:

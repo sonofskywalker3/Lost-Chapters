@@ -7,6 +7,7 @@ and writes a Magicite mod folder on their machine.
 
 The build is complete or it stops: a missing input is an error that names it and how to get it
 (``soc_inputs``), and the finished folder is checked against what the inputs call for (``soc_counts``)
+and, with ``--rom``, against what the ROM's events, doors, shops and numbers are (``with_the_rom``)
 before it replaces the last build.
 
 A new map lives in an existing map group, so it draws with that group's tile atlas: its tilemap,
@@ -23,6 +24,7 @@ import argparse
 import copy
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -256,6 +258,11 @@ def main(argv: list[str] | None = None) -> int:
         help="the folder scripts/legacy/ff1 extract --all wrote",
     )
     p.add_argument(
+        "--rom",
+        type=Path,
+        help="the ROM --gba was made from: what the finished mod does is compared with it (soc_checks.py compares more)",
+    )
+    p.add_argument(
         "--game",
         type=Path,
         help="the game's folder (the one with FINAL FANTASY_Data), read only: its bundles give the art the build recolours (soc needs it)",
@@ -274,6 +281,10 @@ def main(argv: list[str] | None = None) -> int:
     mod = ModWriter(a.out, inside=FILES_FOLDER)
     if a.what == "soc":
         mod.outside = soc_ids.outside
+    if a.what == "soc" and a.rom is None:
+        log.warning("no --rom: what the mod does is not compared with the ROM")
+    elif a.what == "soc":
+        mod.checks.append(with_the_rom(a.rom, a.gba, a.export))
     try:
         if a.what == "clone":
             add_map(a.export, mod, CLONE_TEST)
@@ -295,6 +306,27 @@ def main(argv: list[str] | None = None) -> int:
         counts = soc_counts.count(mod_files(a.out))
         log.info("written to %s:\n%s", a.out, soc_counts.summary(counts))
     return 0
+
+
+def with_the_rom(rom: Path, gba: Path, export: Path) -> Callable[[Path], list[str]]:
+    """The check of a finished build: does each script, door, shop and number of it do what the ROM's does?"""
+    import soc_checks
+    import soc_deeds_cmp
+    import soc_numbers_cmp
+    import soc_ways_cmp
+
+    if not soc_checks.extract_is_of(rom, gba):
+        raise ValueError(f"{gba} is not the extract of {rom.name}")
+
+    def problems(out: Path) -> list[str]:
+        faults = [
+            *soc_deeds_cmp.compare(out, gba, rom)[0],
+            *soc_ways_cmp.compare(out, gba, rom, export)[0],
+            *soc_numbers_cmp.compare(out, gba, rom, export)[0],
+        ]
+        return [f"{where} {what}" for where, what in faults]
+
+    return problems
 
 
 def build_soc(inputs: soc_inputs.Inputs, mod: ModWriter) -> None:

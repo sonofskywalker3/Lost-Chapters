@@ -38,8 +38,8 @@ WINE = (
 )
 FIRST_START = (
     "The first start of the game needs the internet and takes a few minutes: the mod loader, BepInEx, gets some "
-    "files of the game engine and sets itself up. Later starts are normal, and need no internet. If the first start "
-    "was offline, the game most likely starts without the mod: close it, go online and start it again."
+    "files of the game engine and sets itself up. Later starts are normal, and the mod needs no internet for them. If "
+    "the first start was offline, the game most likely starts without the mod: close it, go online and start it again."
 )
 LICENCES = (
     "The package brings the mod loader along: BepInEx, Magicite and the .NET runtime. By installing you accept their "
@@ -58,8 +58,9 @@ ALL_GOOD = "Every file is in place. Nothing needed repair."
 SAVES_QUESTION = "Where should saves go while the mod is installed?"
 SAVES_APART = "Keep modded saves apart (installs my small plugin Mod Saves)"
 SAVES_APART_WHY = (
-    "The list of saves starts empty, and your normal saves are not touched. They are back when you take "
-    "Mod Saves out."
+    "Saves made with the mod get a list of their own. If that list has no saves yet, Mod Saves copies your normal "
+    "ones into it when you next start the game, so be online for that start. Your normal saves are only read, "
+    "never changed, and they are back when you take Mod Saves out."
 )
 SAVES_NORMAL = "Use my normal saves"
 SAVES_NORMAL_WHY = (
@@ -67,10 +68,15 @@ SAVES_NORMAL_WHY = (
     "cannot open a save that needs it. On this PC a second small plugin, Save Rescue, opens such a save outside "
     "the mod's dungeons and without its items; a console has no such help."
 )
-SAVES_STEAM = "I can't test Mod Saves on Steam, and saves kept apart are probably not in Steam Cloud."
+SAVES_STEAM = (
+    "I can't test Mod Saves on Steam, and that goes for the copy of your saves too. Saves kept apart are probably not "
+    "in Steam Cloud."
+)
 SAVES_CHOOSE = "Please choose first where saves should go while the mod is installed."
 SAVES_THERE = (
-    "Mod Saves is installed: saves made with mods are kept apart from your normal ones."
+    "Mod Saves is installed: saves made with mods are kept apart from your normal ones. A list that already has "
+    "saves stays as it is. If you put Mod Saves in by hand, this program may not update it: please make sure it is "
+    "version 0.2.0 or newer, from its own page."
 )
 
 RESCUE_WHY = (

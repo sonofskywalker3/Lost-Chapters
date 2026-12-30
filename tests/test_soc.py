@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import csv
 import dataclasses
+import hashlib
 import io
 import json
 import shutil
@@ -21,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import pr_export
 import soc_build
+import soc_checks
 import soc_counts
 import soc_dungeon
 import soc_fieldsprites
@@ -8476,3 +8478,24 @@ def test_two_builds_differ_in_ids_and_nothing_else(
 
     before, after = build("before", "311", "311"), build("after", "20005", drop)
     assert len(soc_id_cmp.compare(before, after).problems) == problems
+
+
+def test_the_checks_refuse_an_extract_of_another_rom(tmp_path: Path) -> None:
+    rom = tmp_path / "x.gba"
+    rom.write_bytes(b"rom")
+    sha1 = hashlib.sha1(b"rom").hexdigest()
+    for held, right in ((sha1, True), ("0" * 40, False)):
+        manifest = {"source": {"sha1": held}}
+        (tmp_path / "manifest.json").write_text(json.dumps(manifest), "utf-8")
+        assert soc_checks.extract_is_of(rom, tmp_path) is right
+    args = [str(tmp_path / "mod"), "--rom", str(rom), "--gba", str(tmp_path)]
+    assert soc_checks.main([*args, "--export", str(tmp_path)]) == soc_checks.UNUSABLE
+
+
+def test_every_check_names_its_files_in_full() -> None:
+    names = ("mod", "rom", "gba", "export", "plan")
+    values = {n: Path(f"/{n}") for n in names}
+    for check in soc_checks.CHECKS.values():
+        script, *rest = soc_checks.command(check, values)
+        assert Path(script).is_file()
+        assert not [a for a in rest if a.startswith("{")]

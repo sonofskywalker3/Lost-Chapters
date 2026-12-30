@@ -158,7 +158,7 @@ PowerShell, in the folder with the source:
 ```
 $env:GameDir = "<your game's folder>"
 git clone https://github.com/sonofskywalker3/FFPR-ModSaves ../FFPR-ModSaves
-git -C ../FFPR-ModSaves checkout d8be803c02f1f5c55d8083032221bfae88f175da
+git -C ../FFPR-ModSaves checkout c14d0d8daa818d6079f8694b312161271b70768a
 uv sync
 uv run python installer/packaging/package.py --payload-only --loader <folder with the two zips> --mod-saves ../FFPR-ModSaves
 uv run python installer/LostChapters.py
@@ -186,15 +186,24 @@ Some tests read a real ROM; they are skipped if you have none in `experiments/ro
 Xbox cloud storage instead.
 
 **I recommend [Mod Saves](https://github.com/sonofskywalker3/FFPR-ModSaves)**, also mine, which keeps
-modded saves apart from your normal ones. It is in the zip, and the installer asks whether you want it. It isn't
-required. Without it:
+modded saves apart from your normal ones. Version 0.2.0 is in the zip, and the installer asks whether you want it.
+With it:
+
+- If your modded list has no saves yet, Mod Saves copies your normal ones into it when you next start the game, and
+  tells you what it copied. Be online for that start. Your normal saves are only read, never changed.
+- If your modded list already has saves, nothing is copied, and the game tells you so once.
+- If it can't keep your modded saves apart, it closes the game with a message that says why.
+- If you put Mod Saves in by hand, the installer may not update it. Please get 0.2.0 from
+  [its own page](https://github.com/sonofskywalker3/FFPR-ModSaves/releases).
+
+It isn't required. Without it:
 
 - Your saves go in with your normal ones, and to your cloud and console if you use those.
 - A game without this mod can't open a save made inside one of the new dungeons, or one that holds
   their items.
 
 The game tells you this once per start, when you first enter one of the dungeons.
-Mod Saves has not been tried on Steam either.
+Mod Saves, and its copy of your saves, has not been tried on Steam either.
 
 ### Safe floors
 

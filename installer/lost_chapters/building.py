@@ -142,7 +142,8 @@ def soul_of_chaos_steps(
     export, gba, out = work / "export", work / "rom", work / SOUL_OF_CHAOS.mod_folder
     export_args = ("--game", game.root, "--out", export, "--groups", "*")
     rom_args = ("extract", rom, gba, "--all")
-    build_args = ("--export", export, "--gba", gba, "--game", game.root, "--out", out)
+    build_args = ("--export", export, "--gba", gba, "--rom", rom)
+    build_args += ("--game", game.root, "--out", out)
     steps = [
         Step("Reading your game", "pr_export.py", export_args, 70, export, 855, True),
         Step("Reading your ROM", "legacy/ff1", rom_args, 130, gba, 4200),
@@ -150,7 +151,7 @@ def soul_of_chaos_steps(
             "Building Soul of Chaos",
             "soc_build.py",
             (*build_args, "soc"),
-            160,
+            180,
             out.with_name(out.name + ".building"),
             3000,
         ),

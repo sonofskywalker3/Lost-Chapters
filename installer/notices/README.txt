@@ -62,7 +62,7 @@ Dobby                                                                           
 
 2. IN THE PROGRAM ITSELF
 
-Mod Saves 0.1.0 (ModSaves.dll), copyright 2026 Jeff Moore                                MIT
+Mod Saves 0.2.0 (ModSaves.dll), copyright 2026 Jeff Moore                                MIT
 Job Fair, copyright 2026 IXTLIA                                                          MIT
     The plan of the window and of installing through one program is after its launcher.
 FF1PRAP, copyright 2025 wildham                                                          MIT
