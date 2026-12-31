@@ -70,6 +70,7 @@ WARP_SOUND = 167
 # 0x68's byte 2: the modes whose effect plays its own sound (0x12E, 0x12D; handler 0x0805FF18)
 WARP_MODES_WITH_SOUND = frozenset({0, 1})
 WARP_EFFECT_ASSET = 180
+AFFECTED = "affected"  # by the map's own screen filter
 WARP_TEMPLATE = "map_30071/Assets/GameAssets/Serial/Res/Map/Map_30071/Map_30071_2/entity_default.json"
 # the effect entity's placeholder until add_things knows its id (below soc_trial's NPC and event
 # placeholders, above their twins)
@@ -406,8 +407,14 @@ def uses_warp_effect(scripts: dict[str, dict[str, Any]]) -> bool:
     )
 
 
-def warp_effect_object(export: Path, object_id: int) -> dict[str, Any]:
-    """FF1 PR's warp effect entity (object type 11, asset 180, off the map) with a new id."""
+def warp_effect_object(
+    export: Path, object_id: int, *, over_people: bool = False
+) -> dict[str, Any]:
+    """FF1 PR's warp effect entity (object type 11, asset 180, off the map) with a new id.
+
+    As FF1 PR has it, a map's own screen filter (the heat haze of Hellfire Chasm's entrance) draws again over
+    all it covers, from a picture with nobody in it: whoever stands under it has a hole. ``over_people`` keeps
+    it out of the filter (seen in the game, FF1 PR 1.2.1.0, 2026-12-30)."""
     data = json.loads((export / WARP_TEMPLATE).read_text(encoding="utf-8"))
     for lay in data["layers"]:
         for o in lay.get("objects", []):
@@ -418,6 +425,8 @@ def warp_effect_object(export: Path, object_id: int) -> dict[str, Any]:
                 for p in out["properties"]:
                     if p["name"] == "entity_id":
                         p["value"] = object_id
+                    if p["name"] == AFFECTED and over_people:
+                        p["value"] = False
                 return out
     raise ValueError("FF1 PR's warp effect entity not found")
 

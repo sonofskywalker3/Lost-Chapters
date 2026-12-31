@@ -7,7 +7,8 @@ a kind that has a rule; one that has none is a fault, so a new kind of place can
 and what each holds the place to:
 
 - a script's line: its event's lines in their order (``soc_languages_keys.script_faults``), or its boss's
-  battle and map (``boss_faults``), or the airship event of its map (``airship_faults``);
+  battle and map (``boss_faults``), or the airship event of its map (``airship_faults``); a fiend's scene
+  shows its dungeon's name (``fiend_title_faults``);
 - a line on a map's object: the event the ROM has at that cell (``Cells``: a person, a solid object, a door
   barred by a beaten boss), and each of those has to say its line somewhere;
 - a chest's line: whether it holds gil; a floor's title: the map's own number;
@@ -66,6 +67,8 @@ SIGNS = {  # a shop's sign in the ROM -> FF1 PR's name for its goods
 ADD_EVENT_OP = "unknown_2f"
 SEAL_SET = re.compile(r"^ev_soc_seal_(\d\d)$")
 AIRSHIP = re.compile(r"^sc_soc_airship_([0-9a-f]{2})_\d$")
+FIEND = re.compile(r"^sc_soc_fiend_(7[89ab])$")
+FIRST_ENTRANCE, ENTRANCES = 0x78, 4  # the dungeons' entrances, in the dungeons' order
 
 # where a script's command holds a line; the last is read by the plugin (Raising.cs)
 SAYS = frozenset({("Msg", 0), ("MsgFunfare", 0), ("SysCall", 1)})
@@ -156,6 +159,8 @@ def _known(place: Place, mod: Mod) -> bool:
             return False
         command = data["Mnemonics"][way[1]]
         said = (command["mnemonic"], way[4])
+        if FIEND.match(place.path.stem):
+            return said == ("ShowMapTitle", 0)
         chooses = CHOOSE_FALLEN in command["operands"]["sValues"][:1]
         if (said == ("SysCall", 1) and chooses) != (place.key == ASKS_WHOM):
             return False
@@ -319,6 +324,23 @@ def airship_faults(mod: Mod, original: Original) -> Iterator[Fault]:
             yield f"the airship of map {here:02x}", f"says {lines}"
 
 
+def fiend_title_faults(mod: Mod) -> Iterator[Fault]:
+    """The fiends' scenes that do not show the name of the dungeon they play at, once, or are in another
+    map's folder. (That each is there at all: ``soc_deeds_cmp``.)"""
+    for path in mod.data:
+        place = FIEND.match(path.stem)
+        if place and mod.maps.get(path.parent.name) != int(place[1], 16):
+            yield path.stem, f"is in {path.parent.name}, not map {place[1]}'s"
+    said = script_keys(mod, "sc_soc_fiend_")
+    for name, shown in sorted(said.items()):
+        place = FIEND.match(name)
+        number = int(place[1], 16) - FIRST_ENTRANCE + 1 if place else 0
+        if shown != [wires.DUNGEON_KEY.format(number)]:
+            yield name, f"shows {shown}, not its dungeon's name"
+    if said and len(said) != ENTRANCES:
+        yield "the fiends' scenes", f"{len(said)} show a name, not {ENTRANCES}"
+
+
 def misplaced(mod: Mod) -> Iterator[Fault]:
     """The events' scripts whose folder is another map's by the mod's own table."""
     for path in mod.data:
@@ -342,6 +364,7 @@ def faults(
         *shop_faults(mod, original),
         *boss_faults(mod, original),
         *airship_faults(mod, original),
+        *fiend_title_faults(mod),
         *(f for p in prefixes for f in wires.wrong("title_prefix", p, FLOOR_TITLE)),
         *(plugin_faults(plugin) if plugin.is_dir() else ()),
     ]

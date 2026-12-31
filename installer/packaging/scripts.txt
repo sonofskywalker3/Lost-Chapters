@@ -57,6 +57,7 @@ soc_counts.py
 soc_deals.py
 soc_deeds.py
 soc_deeds_cmp.py
+soc_deeds_fiends.py
 soc_deeds_mod.py
 soc_deeds_place.py
 soc_deeds_rom.py
@@ -68,6 +69,7 @@ soc_encounters.py
 soc_event_kinds.py
 soc_events.py
 soc_fieldsprites.py
+soc_fiends.py
 soc_flags.py
 soc_floor.py
 soc_gear_rank.py

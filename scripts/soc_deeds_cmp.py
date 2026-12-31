@@ -26,6 +26,7 @@ from soc_deeds import (
     told,
     ways,
 )
+from soc_deeds_fiends import fiend_faults
 from soc_deeds_mod import FLAGS, Built, ModScript
 from soc_deeds_place import Place, flag, var
 from soc_deeds_rom import RomEvent
@@ -199,6 +200,7 @@ def compare(mod_dir: Path, gba: Path, rom_path: Path) -> tuple[list[Fault], str]
         *script_faults(rom, mod, built),
         *boss_faults(rom, mod, built),
         *who_faults(rom, mod),
+        *fiend_faults(rom, mod),
         *left_faults(mod),
     ]
     if not mod.ran:

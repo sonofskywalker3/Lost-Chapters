@@ -60,13 +60,16 @@ internal static class WipeOut
         }
         // a wipe-out in battle: the battle's own game over, not the field's popup (seen in FF1 PR
         // 1.2.1.0: the party killed in a random battle on Hellfire B8 was offered its latest
-        // save). On these floors every battle counts as one the story lets the party lose
-        // (BattleFlagType.LoseEvent), so a wipe-out ends it the game's own way back to the field;
-        // there the party is revived and sent to the entrance. Leaving by the escape or game-over
-        // states instead sent the game to its title (tried).
+        // save). On these floors a lost battle ends as one the story lets the party lose does
+        // (BattleFlagType.LoseEvent: BattleEndJugment.Execute, rva 0xAC58F0, then calls it Forced), the
+        // game's own way back to the field; there the party is revived and sent to the entrance.
+        // Leaving by the escape or game-over states instead sent the game to its title (tried).
+        // The judgement itself is hooked, not the question it asks for that flag
+        // (IsMatchBattleFlagTypes): whether that question is a call of its own, and comes after the
+        // result, is up to how a version of the game was built.
         harmony.Patch(
-            AccessTools.Method(typeof(BattlePlugManager), nameof(BattlePlugManager.IsMatchBattleFlagTypes)),
-            postfix: new HarmonyMethod(typeof(WipeOut), nameof(LoseEventPostfix))
+            AccessTools.Method(typeof(BattleEndJugment), nameof(BattleEndJugment.Execute)),
+            postfix: new HarmonyMethod(typeof(WipeOut), nameof(JudgedPostfix))
         );
         harmony.Patch(
             AccessTools.Method(typeof(BattleController), nameof(BattleController.StateChange)),
@@ -151,7 +154,7 @@ internal static class WipeOut
     /// A lost battle that may be lost leaves the way a won one does (WinFadeOut: seen in FF1 PR
     /// 1.2.1.0); with every party member down, it is a wipe-out: to the entrance once on the field.
     /// </summary>
-    private static void StatePrefix(BattleController.BattleState battleState)
+    private static void StatePrefix(ref BattleController.BattleState battleState)
     {
         if (!OnSocFloor(out var dest))
         {
@@ -176,6 +179,22 @@ internal static class WipeOut
                 Plugin.Log.LogInfo($"ran from an event battle: {left} cancelled");
             }
             return;
+        }
+        if (battleState == BattleController.BattleState.LoseWait)
+        {
+            // the judgement was not caught: this is where the game over would begin. Only ResultStateMove (rva
+            // 0xAB8DF0) asks for LoseWait, and for a Forced result it asks for WinFadeOut at the same spot, with
+            // nothing done yet for either: from here on this is the same way out as the first mend's
+            BattleEndJugment? judgement = BattlePlugManager.Instance()?.BattleEndJugment;
+            if (judgement == null || judgement.resultType != BattleEndJugment.ResultType.Lose)
+            {
+                // not the way read in the game's code: its own game over is safer than half of ours
+                Report.Say("wipe-out", () => $"wipe-out: left to the game's own game over (result {(judgement == null ? "missing" : judgement.resultType.ToString())})");
+                return;
+            }
+            Lose(judgement, dest);
+            battleState = BattleController.BattleState.WinFadeOut;
+            Report.Say("wipe-out", () => "wipe-out: caught as the game over began");
         }
         if (battleState != BattleController.BattleState.WinFadeOut)
         {
@@ -204,25 +223,26 @@ internal static class WipeOut
         Plugin.Log.LogInfo($"wiped out in battle: to map {dest.Map} once back on the field");
     }
 
-    /// <summary>On a Soul of Chaos floor, a battle may be lost without a game over.</summary>
-    private static void LoseEventPostfix(BattleFlagType battleFlagType, ref bool __result)
+    /// <summary>On a Soul of Chaos floor, a battle may be lost without a game over. Only a lost one: a won or fled
+    /// one keeps the game's own ending.</summary>
+    private static void JudgedPostfix(BattleEndJugment __instance)
     {
-        if (__result || battleFlagType != BattleFlagType.LoseEvent || !OnSocFloor(out var dest))
+        if (__instance.resultType != BattleEndJugment.ResultType.Lose)
         {
             return;
         }
-        // only a lost battle: a won or fled one keeps the game's own ending (as LoseEvent, the game
-        // turns any ending into a forced one, which would send a fled party to the entrance)
-        var result = BattlePlugManager.Instance()?.BattleEndJugment?.resultType;
-        if (Trace)
+        int map = UserDataManager.Instance()?.CurrentMapId ?? -1;
+        if (OnSocFloor(out var dest))
         {
-            Plugin.Log.LogInfo($"trace: LoseEvent asked, result {result}");
+            Lose(__instance, dest);
         }
-        if (result == BattleEndJugment.ResultType.Lose)
-        {
-            __result = true;
-            lost = dest;
-        }
+        Report.Say("wipe-out", () => $"battle lost on map {map}: {(lost == null ? "the game's own game over" : $"to map {dest.Map}")}");
+    }
+
+    private static void Lose(BattleEndJugment judgement, (int Map, int Point) dest)
+    {
+        judgement.resultType = BattleEndJugment.ResultType.Forced;
+        lost = dest;
     }
 
     /// <summary>Back on the field after such a battle: to the entrance.</summary>
@@ -261,6 +281,7 @@ internal static class WipeOut
         load.NextMapData(dest.Map, dest.Point, ViewType.Normal);
         procedure.EventGotoMap(load, false, false);
         Plugin.Log.LogInfo($"after the wipe-out: revived at {ReviveHp} HP, to map {dest.Map}");
+        Report.Say("wipe-out", () => $"after the wipe-out: revived at {ReviveHp} HP, to map {dest.Map}");
     }
 
     private static void Revive()

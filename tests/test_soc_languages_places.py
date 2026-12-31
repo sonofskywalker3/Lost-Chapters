@@ -340,3 +340,18 @@ def test_the_plugins_keys_are_those_it_is_known_to_name(tmp_path: Path) -> None:
 def test_what_a_build_always_has_a_rule_for_is_one_list() -> None:
     """The plugin's data: every role's key is a place that is walked."""
     assert set(wires.ROLES) < places.DATA_PLACES[wires.VISITS]
+
+
+def test_a_fiends_scene_shows_its_own_dungeons_name(tmp_path: Path) -> None:
+    for number, entrance in enumerate(("78", "79", "7a", "7b"), 1):
+        shown = _script(f"MSG_MAP_NAME_SOC_0{min(number, 3)}")  # the last: another's
+        shown["Mnemonics"][1]["mnemonic"] = "ShowMapTitle"
+        path = tmp_path / f"Map_{entrance}" / f"sc_soc_fiend_{entrance}.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps(shown), encoding="utf-8")
+    rows = "900,Map_78\n901,Map_79\n902,Map_7b\n903,Map_7a\n"  # the last two: swapped
+    (tmp_path / "map.csv").write_text("id,map_name\n" + rows, encoding="utf-8")
+    mod = walk.Mod(tmp_path)
+    assert not list(places.unruled(mod))
+    found = [(name[-2:], why[:5]) for name, why in places.fiend_title_faults(mod)]
+    assert sorted(found) == [("7a", "is in"), ("7b", "is in"), ("7b", "shows")]

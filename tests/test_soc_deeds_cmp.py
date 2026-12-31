@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import soc_build
 import soc_deeds
 import soc_deeds_cmp
+import soc_deeds_fiends
 import soc_deeds_mod
 import soc_deeds_who
 import soc_numbers_cmp
@@ -333,3 +334,157 @@ def test_a_build_is_not_compared_with_another_rom(tmp_path: Path) -> None:
     _write(tmp_path, {"manifest.json": {"source": {"sha1": "0" * 40}}})
     with pytest.raises(ValueError, match="is not the extract"):
         soc_build.with_the_rom(rom, tmp_path, tmp_path)
+
+
+def _fiends_event() -> list[dict[str, Any]]:
+    fade = {"op": "fade", "mode": 2, "timer": 1, "what": 0xFFFF, "amount": 32}
+    dim = {**fade, "mode": 0, "what": 0xFF, "amount": 16}
+    tremor = [
+        {"op": "set_repeat", "count": 2},
+        {"op": "move_party"},
+        {"op": "wait_for_party"},
+        {"op": "music", "mode": 0, "id": 0x77},
+        {"op": "repeat", "counter": 1, "to": 0},
+    ]
+    scene = [
+        {"op": "load_map", "x": 11, "y": 8},
+        {"op": "show_leader", "visible": False},
+        {"op": "unknown_08", "bytes": [0, 252, 8, 0, 255, 255]},
+        *tremor,
+        {"op": "move_npc", "npc": 0, "tiles": 2, "speed": 4, "direction": "right"},
+        {"op": "unknown_21", "bytes": [1, 4]},
+        {"op": "delay", "frames": 60},
+        {"op": "set_npc_frame", "npc": 0, "frame": 2},
+        {"op": "music", "mode": 0, "id": 142},
+        {"op": "unknown_23", "bytes": [255, 0, 8, 0, 240, 255, 180, 0, 136, 1]},
+        {"op": "delay", "frames": 60},
+        fade,
+        {**fade, "mode": 3},
+        dim,
+        {"op": "unknown_68", "bytes": [2, 1]},
+        {**dim, "mode": 1, "amount": 32},
+        {"op": "load_map", "x": 13, "y": 29},
+    ]
+    return [{"at": k, "size": 1, **c} for k, c in enumerate(scene)]
+
+
+def _drop(name: str, nth: int = 0) -> Any:
+    def change(scene: list[dict[str, Any]]) -> None:
+        found = [m for m in scene if m["mnemonic"] == name]
+        found[nth]["mnemonic"] = "Nop"
+
+    return change
+
+
+def _hide_at_once(scene: list[dict[str, Any]]) -> None:
+    """The statue gone as the ground stills, in place of its flicker (0.1.5's first build)."""
+    next(m for m in scene if m["operands"]["sValues"][:1] == ["SocFlicker"])[
+        "mnemonic"
+    ] = "Hide"
+
+
+def _light_elsewhere(scene: list[dict[str, Any]]) -> None:
+    lit = next(m for m in scene if m["operands"]["iValues"][:2] == [11, 6])
+    lit["operands"]["iValues"][0] = 12
+
+
+def _statue_gone_in_a_tremor(scene: list[dict[str, Any]]) -> None:
+    """In place of a tremor's second wait."""
+    shakes = [k for k, m in enumerate(scene) if m["mnemonic"] == "PlaySE"]
+    first = next(k for k in shakes if scene[k]["operands"]["iValues"][0] == 102)
+    scene[first + 1]["mnemonic"] = "Hide"
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        (None, None),
+        (_hide_at_once, "is statue Hide, not statue 4"),
+        (_drop("Hide", 1), "is light None, not light 20"),
+        (_drop("Move"), "is shake 2 False, not shake 2 True"),
+        (_drop("FadeOut"), "is from white 8, not to white 8"),
+        (_drop("Wait", 2), "not still 60"),
+        (_light_elsewhere, "is light elsewhere, not light 20"),
+        (_statue_gone_in_a_tremor, "is statue Hide, not"),
+        ("solid", "does not flicker"),
+        ("filtered", "cuts the light"),
+    ],
+)
+def test_a_fiends_scene_is_held_to_its_event_step_by_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: Any, said: str | None
+) -> None:
+    """A61, C235: where it plays and comes back to, and everything that is seen on the way."""
+    cmp = soc_deeds_fiends
+    room, commands = cmp.soc_fiends.ROOMS[0], _fiends_event()
+    monkeypatch.setattr(cmp, "fiend_scenes", lambda _: {"78": commands})
+    monkeypatch.setattr(cmp.soc_fiends, "ROOMS", (room,))
+    scene = cmp.soc_fiends.translate(commands, "", (11, 6), (room.map_id, 90), "")
+    ids = {
+        cmp.soc_fiends.STATUE_REF: 16,
+        cmp.soc_fiends.WITNESS_REF: 10,
+        cmp.kinds.WARP_EFFECT_REF: 11,
+        cmp.kinds.BALLOON_REF: 12,
+    }
+    for m in scene["Mnemonics"]:
+        ints = m["operands"]["iValues"]
+        if m["mnemonic"] == "SetPuppet":
+            ints[1] = ids.get(ints[1], ints[1])
+
+    def thing(x: int, y: int, **values: int) -> dict[str, Any]:
+        props = [{"name": k, "value": v} for k, v in values.items()]
+        return {"x": x * 16, "y": y * 16, "properties": props}
+
+    lit = change == "filtered"
+    point = thing(13, 29, object_type=cmp.POINT, object_id=90)
+    there = [
+        thing(8, 13, entity_id=10, asset_id=69),
+        thing(-3, 39, entity_id=11, asset_id=180, object_type=11, affected=lit),
+        thing(-3, 0, entity_id=12, asset_id=20135),
+    ]
+    statue = thing(11, 6, entity_id=16, asset_id=20002)
+    fiends, entrance = tmp_path / room.name, tmp_path / "entrance"
+    fiends.mkdir()
+    entrance.mkdir()
+    sent = _does("ChangeMap", MAPS_FROM + 0x78, 4, to="sc_soc_fiend_78")
+    _write(
+        fiends,
+        {
+            f"{room.script}.json": {"Mnemonics": [sent]},
+            "entity_default.json": {"layers": [{"objects": [point]}]},
+        },
+    )
+    _write(
+        entrance,
+        {
+            "entity_default.json": {"layers": [{"objects": there}]},
+            f"{cmp.LOCKED}.json": {"layers": [{"objects": [statue]}]},
+        },
+    )
+    clip = cmp.soc_statues.flicker({"animation": [{"frames": [{"alpha": 1.0}]}]})
+    if change == "solid":
+        clip["frames"][1]["alpha"] = 1.0
+    sprite = tmp_path / "MO_FF1_N150_C00"
+    sprite.mkdir()
+    _write(sprite, {"anim_info.json": {"animation": [clip]}})
+    (tmp_path / "mapobject.csv").write_text(
+        "id,asset_name\n20002,mo_ff1_n150_c00\n", encoding="utf-8"
+    )
+    mod = SimpleNamespace(
+        mod=tmp_path,
+        script=lambda _: scene["Mnemonics"],
+        point=lambda _map, _at: (11, 8),
+        paths={"sc_soc_fiend_78": entrance / "sc_soc_fiend_78.json"},
+    )
+    rom = SimpleNamespace(
+        rom=None, maps={0x78: {"npcs": [{"x": 8, "y": 13}, {"x": 11, "y": 6}]}}
+    )
+    if callable(change):
+        change(scene["Mnemonics"])
+    faults = [fault for _, fault in cmp.fiend_faults(rom, mod)]
+    if said is None:
+        assert faults == []
+        point["x"] = 0
+        _write(fiends, {"entity_default.json": {"layers": [{"objects": [point]}]}})
+        assert "comes back to" in next(cmp.fiend_faults(rom, mod))[1]
+    else:
+        assert len(faults) == 1 and said in faults[0]

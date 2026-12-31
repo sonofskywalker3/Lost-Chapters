@@ -19,6 +19,7 @@ from legacy.ff1 import (
     cli,
     dungeons,
     events,
+    extract_maps,
     layout,
     region_finder,
     sprites,
@@ -489,6 +490,11 @@ def test_rom_every_monster_sprite_and_extra_event_decodes(real_rom: Rom) -> None
             assert events.decode_script(real_rom, offset)[-1]["op"] in ("end", "jump")
             decoded += 1
     assert decoded > 300
+    scenes = extract_maps.fiend_scenes(real_rom)
+    assert list(scenes) == ["78", "79", "7a", "7b"]
+    for commands in scenes.values():  # there and back, from the fade to the end
+        ops = [c["op"] for c in commands]
+        assert (ops[0], ops[-1], ops.count("load_map")) == ("fade", "end", 2)
 
 
 def test_the_dragon_trial_tables_are_rows_of_three_words(

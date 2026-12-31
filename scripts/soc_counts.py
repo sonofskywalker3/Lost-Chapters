@@ -20,6 +20,7 @@ from typing import Any
 import soc_backgrounds
 import soc_events
 import soc_fieldsprites
+import soc_fiends
 import soc_inputs
 import soc_monsters
 import soc_see_map
@@ -178,7 +179,8 @@ def wanted(
 ) -> dict[str, int]:
     """Kind -> how many files the inputs call for. ``maps``: how many floors, entrances, side
     maps and scenes to build; ``worlds``: how many of them are laid out as a world; ``base_groups``: the map groups they
-    live in. The base game's world map, which gets the four doors, is one more, and so are the bestiary's
+    live in. The base game's world map, which gets the four doors, is one more, so are the four
+    fiends' rooms, which get an arrival (``soc_fiends``), and so are the bestiary's
     copies of it, which get their pictures."""
     monsters = json.loads((gba_dir / "monsters.json").read_text(encoding="utf-8"))
     new = monsters[soc_monsters.FIRST_NEW :]
@@ -191,7 +193,7 @@ def wanted(
     skies = len(set(soc_sky.SKY_FLOORS.values()))
     return {
         "maps: tilemap": maps + 1 + len(soc_see_map.MAPS),
-        "maps: entity_default": maps + 1,
+        "maps: entity_default": maps + 1 + len(soc_fiends.ROOMS),
         "maps: collision": maps,
         "maps: attribute": worlds + 1,
         "maps: transportation": worlds + 1,

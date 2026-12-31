@@ -906,11 +906,17 @@ class _Placer:
 
 
 def add_room_doors(
-    entity: dict[str, Any], doors: list[Cell], template: dict[str, Any]
+    entity: dict[str, Any],
+    doors: list[Cell],
+    template: dict[str, Any],
+    ways_out: frozenset[Cell] = frozenset(),
 ) -> dict[str, Any]:
     """A copy of ``entity`` with a room door (``ROOM_DOOR_PARTS``, copied from the template's own
     doors) at each GBA door cell, numbered after the entity's own doors (1..n on a new map, as the
-    base floors number theirs)."""
+    base floors number theirs). A door in ``ways_out`` leads off the map, into no room: its
+    animation and the corridor's trigger only, as each of FF1 PR's own doors that is a way out.
+    With a layer switch on the same cell the party, if it kept walking, was past the way out before
+    the switch let it touch it."""
     out = copy.deepcopy(entity)
     if not doors:
         return out
@@ -942,6 +948,10 @@ def add_room_doors(
     for n, (x, y) in enumerate(doors, start=first):
         for layer, tpl_obj, dy, name in parts:
             kind = _props(tpl_obj)["object_type"]
+            if (x, y) in ways_out and (
+                kind == OBJ_LAYER_SWITCH or (kind == OBJ_OPEN_TRIGGER and layer != walk)
+            ):
+                continue
             values: dict[str, Any] = {}
             if kind == OBJ_TILE_ANIM:
                 values["object_id"] = n
@@ -1143,7 +1153,8 @@ def add_places(
         raise ValueError("a TelepoPoint pairs each door with one arrival point")
     tpl = template if template is not None else entity
     point_tpl = _template(tpl, LAYER_UPPER, OBJ_POINT_IN)
-    door_tpl = _template(tpl, LAYER_UPPER, OBJ_GOTO_MAP)
+    # a fiend's room has arrivals only, and no door to copy
+    door_tpl = _template(tpl, LAYER_UPPER, OBJ_GOTO_MAP) if doors else {}
     out = copy.deepcopy(entity)
     layers = {lay["name"]: lay for lay in out["layers"]}
     mini_tpl = (
@@ -1222,12 +1233,13 @@ def entities(
 ) -> dict[str, Any]:
     """A new map's entity layer: the template's layers with no objects, then a room door at each
     of ``room_doors``, arrival points 1..n at ``arrivals`` and the ``doors`` (those in ``rooms``
-    on the room's layer)."""
+    on the room's layer, but for one on a room door's own cell)."""
+    ways_out = frozenset((d.x, d.y) for d in doors) & frozenset(room_doors or [])
     empty = copy.deepcopy(template)
     for lay in empty["layers"]:
         if "objects" in lay:
             lay["objects"] = []
-    empty = add_room_doors(empty, room_doors or [], template)
+    empty = add_room_doors(empty, room_doors or [], template, ways_out)
     empty = add_chests(empty, chests or [], template, rooms)
     points = [(n, x, y) for n, (x, y) in enumerate(arrivals, start=1)]
     return add_places(
@@ -1236,7 +1248,7 @@ def entities(
         doors,
         title_id,
         template=template,
-        rooms=rooms,
+        rooms=rooms - ways_out,
         title_type=title_type,
         facings=facings,
     )

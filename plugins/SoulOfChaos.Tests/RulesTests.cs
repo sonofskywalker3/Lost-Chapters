@@ -1,4 +1,6 @@
+using System;
 using System.Linq;
+using System.Reflection;
 using System.Collections.Generic;
 using SoulOfChaos.Core;
 using Xunit;
@@ -127,4 +129,31 @@ public class RulesTests
         Assert.Equal(150, Rules.StaffHoly(100));
         Assert.Equal(Rules.HpCap, Rules.StaffHoly(9000));
     }
+
+    // stand-ins for one method of the game in three of its versions
+    private static void Areas(List<int> areas, bool named) { }
+    private static void MapsAndAreas(List<string> maps, List<int> areas, bool named) { }
+    private static void Unknown(List<int> areas, long unknown) { }
+
+    [Theory]
+    [InlineData(nameof(Areas), "areas,True")]
+    [InlineData(nameof(MapsAndAreas), "maps,areas,True")]
+    [InlineData(nameof(Unknown), null)] // asks for what nobody can give: not called
+    public void AMethodOfTheGameIsGivenWhatThisVersionOfItAsksFor(string method, string? expected)
+    {
+        var names = new Dictionary<object, string>();
+        object Named(object value, string name) { names[value] = name; return value; }
+        var values = new Dictionary<Type, Func<object?>>
+        {
+            [typeof(List<string>)] = () => Named(new List<string>(), "maps"),
+            [typeof(List<int>)] = () => Named(new List<int>(), "areas"),
+            [typeof(bool)] = () => true,
+        };
+        object?[]? got = GameFit.Arguments(typeof(RulesTests).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!, values);
+        Assert.Equal(expected, got == null ? null : string.Join(",", got.Select(a => names.TryGetValue(a!, out string? n) ? n : a!.ToString())));
+    }
+
+    [Fact]
+    public void NothingOfThisCodeIsUnfitForTheClassesItWasBuiltWith() =>
+        Assert.Empty(GameFit.Unfit(new[] { typeof(GameFit), typeof(PlaceLogic), typeof(Func<int>) }));
 }

@@ -348,6 +348,25 @@ def test_room_doors_and_the_places_inside_rooms() -> None:
     assert len(eids) == len(set(eids))
 
 
+def test_a_door_that_is_a_way_out_is_met_on_the_corridors_layer() -> None:
+    """A62: the way down stands where the party walks, and no switch takes the party off that layer."""
+    out = soc_floor.entities(
+        _with_room_door(_template_entities()),
+        [(10, 37)],
+        [soc_floor.Door(10, 36, 922, 1)],
+        "T",
+        rooms=frozenset({(10, 36), (10, 35)}),
+        room_doors=[(10, 36)],
+    )
+    placed = {
+        lay["name"]: [o["name"] for o in lay["objects"]]
+        for lay in out["layers"]
+        if lay.get("objects")
+    }
+    assert placed["BottomObject"] == ["1.TileAnimRegion"]
+    assert placed["UpperObject"] == ["1.OpenTrigger", "PointIn1", "922.GotoMap"]
+
+
 @pytest.mark.parametrize("backwards", [True, False])
 def test_a_room_door_plays_as_the_games_own(backwards: bool) -> None:
     """A door's animation runs the way FF1 PR runs that tile's, so it rests shut."""
@@ -8129,7 +8148,10 @@ def _statue_export(tmp: Path) -> Path:
     for a in STATUE_ASSETS:
         folder = tmp / a / soc_statues.CHARA_RES / a.upper()
         folder.mkdir(parents=True)
-        (folder / "anim_info.json").write_text("{}", encoding="utf-8")
+        still = {"name": "Default", "frames": [{"sprite_name": "Default_00"}]}
+        (folder / "anim_info.json").write_text(
+            json.dumps({"animation": [still]}), encoding="utf-8"
+        )
         (folder / "Default_00.spritedata").write_text(
             "Pivot = [0.5,0.25]", encoding="utf-8"
         )
@@ -8148,6 +8170,10 @@ def test_a_sprite_without_its_place_in_the_export_stops_the_build(
     )
     mod = soc_build.ModWriter(tmp_path / "mod")
     assert len(soc_statues.add(export, mod, tmp_path)) == len(STATUE_ASSETS)
+    made = next(mod.out.rglob("anim_info.json"))
+    *_, flicker = json.loads(made.read_text(encoding="utf-8"))["animation"]
+    assert flicker["name"] == soc_statues.FLICKER
+    assert [f.get("alpha", 1) for f in flicker["frames"]] == [1, 0]
     first = export / STATUE_ASSETS[0] / soc_statues.CHARA_RES / STATUE_ASSETS[0].upper()
     place = first / "Default_00.spritedata"
     if held is None:
@@ -8499,3 +8525,97 @@ def test_every_check_names_its_files_in_full() -> None:
         script, *rest = soc_checks.command(check, values)
         assert Path(script).is_file()
         assert not [a for a in rest if a.startswith("{")]
+
+
+def _fiend_scene() -> list[dict[str, Any]]:
+    """A fiend's scene cut to one of each kind of thing it does."""
+    tremor = [
+        {"op": "set_repeat", "count": 2},
+        {"op": "move_party", "npc": 1},
+        {"op": "wait_for_party"},
+        {"op": "music", "action": 0, "id": 0x77},
+        {"op": "repeat", "bytes": [1]},
+    ]
+    fade = {"op": "fade", "mode": 0, "timer": 8, "colours": 0xFFFF, "amount": 32}
+    scene = [
+        fade,
+        {"op": "load_map", "map": 0x7A, "x": 11, "y": 11},
+        {"op": "show_leader", "visible": False},
+        {**fade, "mode": 1},
+        *tremor,
+        {"op": "unknown_08", "bytes": [0, 252, 8, 0, 255, 255]},
+        *tremor,
+        {"op": "move_npc", "npc": 0, "tiles": 3, "speed": 4, "direction": "right"},
+        {"op": "unknown_21", "bytes": [1, 4]},
+        {"op": "unknown_68", "bytes": [2, 1]},
+        fade,
+        {"op": "load_map", "map": 23, "x": 20, "y": 11},
+        {"op": "end"},
+    ]
+    return [{**c, "at": k} for k, c in enumerate(scene)]
+
+
+def test_a_fiends_scene_plays_at_the_entrance_and_comes_back() -> None:
+    """A61, C235: the ground shakes, the witness hops with the second tremor, the statue flickers and
+    goes under the light."""
+    import soc_event_kinds
+    import soc_fiends
+
+    script = soc_fiends.translate(_fiend_scene(), "lock", (11, 9), (96, 90), "MSG_X")
+    shown = [
+        k for k, m in enumerate(script["Mnemonics"]) if m["mnemonic"] == "ShowMapTitle"
+    ]
+    assert [script["Mnemonics"][k - 1]["mnemonic"] for k in shown] == ["FadeIn"]
+    soc_fiends.name_statue(script, 41)
+    ms = script["Mnemonics"]
+    main = [
+        m["mnemonic"]
+        for m in ms[: next(k for k, m in enumerate(ms) if m["mnemonic"] == "Exit")]
+    ]
+    assert main[1] == "SetEntities"
+    assert main[-2:] == ["FadeOut", "ChangeMap"]
+    assert main.count("Shake") == 4
+
+    def blocks(entity: int) -> list[list[str]]:
+        starts = [
+            m["operands"]["iValues"][2]
+            for m in ms
+            if m["mnemonic"] == "SetPuppet" and m["operands"]["iValues"][1] == entity
+        ]
+        out = []
+        for at in starts:
+            end = next(k for k in range(at, len(ms)) if ms[k]["mnemonic"] == "Exit")
+            out.append([m["mnemonic"] for m in ms[at + 1 : end]])
+        return out
+
+    assert blocks(soc_fiends.WITNESS_REF) == [["Move", "Move", "LookAt"], ["Move"]]
+    assert blocks(41)[-2:] == [["PlayAnim"], ["Wait", "Hide"]]
+    assert blocks(soc_event_kinds.LEADER) == [["Hide"]]  # moved again, it would be seen
+
+
+def test_a_fiends_room_sends_the_party_to_the_scene_once_the_door_is_open() -> None:
+    import soc_events
+    import soc_fiends
+
+    def room(flag: int) -> dict[str, Any]:
+        return soc_events.script(
+            [
+                soc_events.mnemonic("Nop", label="Main"),
+                soc_events.mnemonic("SetFlag", (flag,), ("ScenarioFlag1",)),
+                soc_events.mnemonic("Exit"),
+            ]
+        )
+
+    fade = _fiend_scene()[0]
+    out = soc_fiends.send_off(room(23), 23, fade, (901, 4), "sc_scene")["Mnemonics"]
+    assert [m["mnemonic"] for m in out] == [
+        "Nop",
+        "SetFlag",
+        "FadeOut",
+        "ChangeMap",
+        "Exit",
+    ]
+    assert out[3]["operands"]["iValues"][:2] == [901, 4]
+    assert out[3]["operands"]["sValues"][0] == "sc_scene"
+    with pytest.raises(ValueError, match="does not set flag"):
+        soc_fiends.send_off(room(21), 23, fade, (901, 4), "sc_scene")

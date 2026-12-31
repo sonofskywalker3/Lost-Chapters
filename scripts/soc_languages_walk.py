@@ -12,6 +12,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+import soc_fiends
 import soc_languages_keys as keys
 
 Cell = tuple[int, int]
@@ -121,9 +122,12 @@ class Mod:
 
     @cached_property
     def things(self) -> list[Thing]:
+        # the fiends' rooms are the game's own, with its own lines and titles: one arrival is added
+        own = {room.name for room in soc_fiends.ROOMS}
         return [
             t
             for path, data in self.data.items()
+            if path.parent.name not in own
             for t in objects_of(path, data, self.maps.get(path.parent.name))
         ]
 

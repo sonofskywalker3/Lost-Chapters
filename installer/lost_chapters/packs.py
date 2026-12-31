@@ -122,7 +122,7 @@ class Pack:
 SOUL_OF_CHAOS = Pack(
     key="soul-of-chaos",
     title="Soul of Chaos",
-    version="0.1.4",
+    version="0.1.5",
     stage="beta",
     game=FF1,
     about="the four bonus dungeons of Dawn of Souls, with their monsters, bosses and treasure",

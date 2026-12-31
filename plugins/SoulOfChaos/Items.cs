@@ -104,18 +104,26 @@ internal static class Items
             {
                 return;
             }
-            // key items (the event items are) sit in their own list; the rest in the bag
-            var keyItems = new HashSet<int>();
-            foreach (OwnedItemData k in user.GetImportantOwnedItemsClone())
+            // key items (the event items are) sit in their own list; the rest in the bag. The lists, not
+            // UserDataManager.SearchOwnedItem: a Steam version of the game has no such method
+            var owned = new HashSet<int>();
+            foreach (var list in new[] { user.GetImportantOwnedItemsClone(), user.GetOwnedItemsClone() })
             {
-                if (k.Count > 0)
+                if (list == null)
                 {
-                    keyItems.Add(k.ContentId);
+                    return; // no save is loaded yet
+                }
+                foreach (OwnedItemData k in list)
+                {
+                    if (k.Count > 0)
+                    {
+                        owned.Add(k.ContentId);
+                    }
                 }
             }
             foreach (var (flag, content) in held)
             {
-                int has = keyItems.Contains(content) || (user.SearchOwnedItem(content)?.Count ?? 0) > 0 ? 1 : 0;
+                int has = owned.Contains(content) ? 1 : 0;
                 if (DataStorage.Instance.Get(DataStorage.Category.kScenarioFlag1, flag) != has)
                 {
                     ModStorage.Set(DataStorage.Instance, DataStorage.Category.kScenarioFlag1, flag, has);

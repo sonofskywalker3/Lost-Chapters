@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -52,9 +53,10 @@ internal static class Places
                 rows[int.Parse(p.Name)] = p.Value.GetInt32();
             }
         }
+        // the one given the data first; what follows it is not the same in every version of the game
         harmony.Patch(
-            AccessTools.Method(typeof(GpsMenuUIManager), nameof(GpsMenuUIManager.Show),
-                new[] { typeof(GpsData), typeof(Il2CppSystem.Action), typeof(bool), typeof(Il2CppSystem.Action) }),
+            AccessTools.GetDeclaredMethods(typeof(GpsMenuUIManager)).Single(m =>
+                m.Name == nameof(GpsMenuUIManager.Show) && m.GetParameters().FirstOrDefault()?.ParameterType == typeof(GpsData)),
             prefix: new HarmonyMethod(typeof(Places), nameof(ShowPrefix))
         );
         harmony.Patch(
@@ -131,10 +133,35 @@ internal static class Places
                 continue;
             }
             var point = new MapPoint(master.GetData<PointRow>(id));
-            point.Initialize(master.GetList<Area>(), true);
+            Initialize(point, master);
             fill(point, dungeon);
             points.Add(point);
         }
         return points.Count == given.Length ? given : new Il2CppReferenceArray<MapPoint>(points.ToArray());
+    }
+
+    /// <summary>Has the game give the point its name, as a place that is shown. The Store's 1.2.1.0 wants the areas
+    /// and the flag; Steam's of 2023 wants the maps as well, before them, and its 1.2.0 has not the Store's. So the
+    /// method is looked up in the running game, and given what it asks for.</summary>
+    private static void Initialize(MapPoint point, MasterManager master)
+    {
+        var values = new Dictionary<Type, Func<object?>>
+        {
+            [typeof(Il2CppSystem.Collections.Generic.Dictionary<int, Map>)] = () => master.GetList<Map>(),
+            [typeof(Il2CppSystem.Collections.Generic.Dictionary<int, Area>)] = () => master.GetList<Area>(),
+            [typeof(bool)] = () => true,
+        };
+        List<MethodInfo> offered = AccessTools.GetDeclaredMethods(typeof(MapPoint))
+            .Where(m => m.Name == nameof(MapPoint.Initialize) && m.GetParameters().Any(p => p.ParameterType == typeof(Il2CppSystem.Collections.Generic.Dictionary<int, Area>)))
+            .ToList();
+        foreach (MethodInfo method in offered)
+        {
+            if (GameFit.Arguments(method, values) is { } arguments)
+            {
+                method.Invoke(point, arguments);
+                return;
+            }
+        }
+        throw new MissingMethodException($"this game's GpsPoint.Initialize is another: {string.Join("; ", offered)}");
     }
 }

@@ -146,6 +146,30 @@ def write_maps_and_tilesets(
     return {"maps": count, "tilesets": len(decoded), "tilesets_added": added}
 
 
+# the events of the four fiends' battles, in the dungeons' order: Lich, Marilith, Kraken, Tiamat
+FIEND_EVENTS = (0x13B3, 0x13A8, 0x13A3, 0x13BB)
+
+
+def fiend_scenes(rom: Rom) -> dict[str, list[Row]]:
+    """The scene each fiend's event plays at a dungeon's entrance once its battle is won: entrance map ->
+    the commands from the fade that leaves the fiend's room to the event's end."""
+    out = {}
+    for event_id in FIEND_EVENTS:
+        offset = events.event_offset(rom, event_id)
+        if offset is None:
+            raise ValueError(f"no event {event_id:04x}")
+        commands = events.script_json(rom, f"{event_id:04x}", offset)["commands"]
+        at = next(
+            k
+            for k, c in enumerate(commands)
+            if c["op"] == "load_map"
+            and layout.FIRST_EXTRA_MAP <= c["map"] <= layout.LAST_EXTRA_MAP
+        )
+        end = next(k for k in range(at, len(commands)) if commands[k]["op"] == "end")
+        out[f"{commands[at]['map']:02x}"] = commands[at - 1 : end + 1]
+    return out
+
+
 def write_events_and_text(rom: Rom, out_dir: Path) -> dict[str, int]:
     """events/<id>.json for every Soul of Chaos event and map-load script, text/dialogue.json."""
     wanted = {
@@ -174,6 +198,7 @@ def write_events_and_text(rom: Rom, out_dir: Path) -> dict[str, int]:
         for command in script["commands"]:
             if command["op"] == "load_text":
                 dialogue[f"{command['text']:04x}"] = command["string"]
+    write_json(out_dir / "fiend_scenes.json", fiend_scenes(rom))
     write_json(out_dir / "text" / "dialogue.json", dict(sorted(dialogue.items())))
     write_json(out_dir / "text" / "msgsets.json", events.msgset_lines(rom))
     write_json(out_dir / "text" / "msgset_ids.json", events.msgset_ids(rom))

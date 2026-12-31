@@ -5,7 +5,8 @@ Marilith, Kraken, Tiamat). FF1 PR has the fiends' field sprites (mapobject 98-10
 copy, so the build makes one on the player's machine from their own export: each frame cut from
 the fiend's atlas, turned to stone grey, saved as a new field sprite (a group of its own, as the
 mod's monster images are), with a new mapobject row. Nothing from the game ships: the copies are
-made where the game is.
+made where the game is. A copy has one animation of its own, ``FLICKER``, for the scene its fiend's fall
+plays (``soc_fiends``).
 """
 
 from __future__ import annotations
@@ -29,6 +30,11 @@ CHARA_RES = "Assets/GameAssets/Serial/Res/Chara/Map"
 FIEND_OBJECTS = (98, 99, 101, 100)
 STATUE_OFFSET = 100  # mo_ff1_n046_c00 -> mo_ff1_n146_c00
 SHADOW_ON = "1"
+# Dawn of Souls' state 4 of these sprites: the picture for one frame, nothing for the next, on and on.
+# FF1 PR's play_speed is the seconds of the whole round, its frames may be see-through (its bat's FadeOut)
+FLICKER = "SocFlicker"
+FLICKER_SECONDS = 2 / 60
+LOOP_ALWAYS = 1  # FF1 PR's AnimationPlayMode.Loop
 # stone: the frame's luminance on a grey ramp from DARK to LIGHT (RGB)
 STONE_DARK, STONE_LIGHT = (56, 56, 60), (208, 208, 212)
 RECT = re.compile(r"Rect = \[(\d+),(\d+),(\d+),(\d+)\]")
@@ -102,6 +108,18 @@ def sprite_places(src: Path, frames: dict[str, Image.Image]) -> list[Path]:
     return found
 
 
+def flicker(anim: dict[str, Any]) -> dict[str, Any]:
+    """The sprite's animation that shows its first picture every other frame."""
+    shown = anim["animation"][0]["frames"][0]
+    return {
+        "name": FLICKER,
+        "frames": [shown, {**shown, "alpha": 0.0}],
+        "play_speed": FLICKER_SECONDS,
+        "play_mode": LOOP_ALWAYS,
+        "is_reverse": False,
+    }
+
+
 def add(export: Path, mod: ModWriter, game: Path) -> list[int]:
     """The four grey statues; returns their mapobject ids by dungeon."""
     header, rows = read_rows(export / MASTER_DIR / "mapobject.csv")
@@ -116,6 +134,7 @@ def add(export: Path, mod: ModWriter, game: Path) -> list[int]:
         up = name.upper()
         folder = f"{CHARA_RES}/{up}"
         anim: dict[str, Any] = json.loads((src / "anim_info.json").read_text("utf-8"))
+        anim["animation"].append(flicker(anim))
         mod.put_json(name, f"{folder}/anim_info", anim, "anim_info")
         atlas_lines = []
         frames = bundle_frames(game, asset)

@@ -25,7 +25,7 @@ namespace SoulOfChaos;
 /// this plugin too, and it looks for the files themselves only where this plugin sends it, so that without
 /// it the game stays as it was (Core/PluginKeys.cs, Core/ModFolder.cs).
 /// </summary>
-[BepInPlugin(Guid, "Soul of Chaos", "0.1.4")]
+[BepInPlugin(Guid, "Soul of Chaos", "0.1.5")]
 // not a hard one: without Magicite the player is told what is missing, which needs this plugin loaded
 [BepInDependency(MagiciteGuid, BepInDependency.DependencyFlags.SoftDependency)]
 public sealed class Plugin : BasePlugin
@@ -74,7 +74,36 @@ public sealed class Plugin : BasePlugin
         Part("log of events", ReportPlay.InstallEvents, matters: false);
         Part("log of talks", ReportPlay.InstallTalks, matters: false);
         Part("log of battles", ReportPlay.InstallBattles, matters: false);
+        Report.Say("fit", LeaveOutUnfit);
         Report.End();
+    }
+
+    /// <summary>
+    /// Takes out each hook that cannot run in this copy of the game (<see cref="GameFit"/>), so that it does not fail
+    /// inside the game's own calls, and says in one line what the game lacks. A method that is no hook stays: what
+    /// calls it says so when it does.
+    /// </summary>
+    private static string? LeaveOutUnfit()
+    {
+        Dictionary<MethodBase, string> unfit = GameFit.Unfit(AccessTools.GetTypesFromAssembly(typeof(Plugin).Assembly));
+        if (unfit.Count == 0)
+        {
+            return null;
+        }
+        foreach (MethodBase original in Harmony.GetAllPatchedMethods().ToList())
+        {
+            Patches info = Harmony.GetPatchInfo(original);
+            List<Patch> hooks = info.Prefixes.Concat(info.Postfixes).Concat(info.Finalizers).ToList();
+            // a class's hooks on one method belong together: what its prefix changes, its finalizer puts back
+            HashSet<Type?> broken = hooks.Where(h => unfit.ContainsKey(h.PatchMethod)).Select(h => h.PatchMethod.DeclaringType).ToHashSet();
+            foreach (Patch hook in hooks.Where(h => broken.Contains(h.PatchMethod.DeclaringType)))
+            {
+                new Harmony(hook.owner).Unpatch(original, hook.PatchMethod);
+                Report.Result.Failed($"{hook.PatchMethod.DeclaringType?.Name}.{hook.PatchMethod.Name}", true);
+            }
+        }
+        return "this copy of the game lacks what these use, so they are left out: "
+            + string.Join("; ", unfit.Select(u => $"{u.Key.DeclaringType?.Name}.{u.Key.Name} ({u.Value})"));
     }
 
     /// <summary>Hooks the mod into the game; false when the message band's hooks are not in.</summary>

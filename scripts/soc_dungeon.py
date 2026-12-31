@@ -35,6 +35,7 @@ import soc_effects
 import soc_encounters
 import soc_event_kinds
 import soc_events
+import soc_fiends
 import soc_flags
 import soc_floor
 import soc_gear_rank
@@ -1480,7 +1481,11 @@ def build_map(
         )
         if statue is not None and statue["sprite"] in soc_npcs.SPRITES:
             npc = soc_npcs.npc_template(export)
-            objects.append(statue_npc(npc, statue, first + len(cells), p.dungeon))
+            statue_id = first + len(cells)
+            objects.append(statue_npc(npc, statue, statue_id, p.dungeon))
+            # it is no thing of the map's own: the lock's set brings it (soc_fiends' scene hides it)
+            for scene in p.thing_scripts.values():
+                soc_fiends.name_statue(scene, statue_id)
         layers = {lay["name"]: lay for lay in entity["layers"] if "objects" in lay}
         walk = soc_floor.corridor_layer(layers)
         gates.append((p.dungeon.lock_flag, 0, LOCK_SET))
@@ -2529,6 +2534,7 @@ def build(
     )
     soc_build.add_rows(mod, export, "monster_party", parties.rows)
     add_airship_scene(export, mod, the_plan)
+    soc_fiends.plan_scenes(the_plan, gba_dir, LOCK_SET)
     for g, p in the_plan.maps.items():
         # entrances, side maps, boss floors: none of the template map's battles
         if p.spec is not None and g not in rows:
@@ -2551,6 +2557,7 @@ def build(
             export, mod, p, the_plan, fallback, chests.get(gba_id, [])
         )
     add_world_doors(export, mod, the_plan, dungeons)
+    soc_fiends.add_rooms(export, mod, the_plan, gba_dir)
     map_places = add_bestiary(export, gba_dir, mod, the_plan, dungeons, built, parties)
     write_wipeout_table(mod, the_plan)
     import soc_visits
@@ -4065,7 +4072,11 @@ def add_things(
         # FF1 PR's warp effect entity, off the map until a warp puts it on the leader
         p.entity_refs[soc_event_kinds.WARP_EFFECT_REF] = next_id
         layers[walk]["objects"].append(
-            soc_event_kinds.warp_effect_object(export, next_id)
+            soc_event_kinds.warp_effect_object(
+                export,
+                next_id,
+                over_people=soc_fiends.scene_name(p.gba_id) in p.thing_scripts,
+            )
         )
         next_id += 1
     balloon = soc_npcs.pr_sprite(soc_event_kinds.BALLOON_SPRITE)
