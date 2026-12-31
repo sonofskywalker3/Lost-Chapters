@@ -23,7 +23,12 @@ public sealed class ModFolderTests : IDisposable
         }
         string[] full = mods.Select(m => Path.Combine(magicite, m)).ToArray();
 
-        Assert.Equal(new[] { full[0], Path.Combine(full[1], ModFolder.Files), full[2] }, ModFolder.WithFiles(full));
+        string own = Path.Combine(full[1], ModFolder.Files);
+        Assert.Equal(new[] { full[0], own, full[2] }, ModFolder.WithFiles(full, () => false)); // no such table
+        Directory.CreateDirectory(Path.Combine(own, ModFolder.WithoutCasts));
+        Assert.Equal(new[] { full[0], own, full[2] }, ModFolder.WithFiles(full, () => true));
+        // the last folder's rows count: another mod's table does not undo it
+        Assert.Equal(new[] { full[0], own, full[2], Path.Combine(own, ModFolder.WithoutCasts) }, ModFolder.WithFiles(full, () => false));
         Assert.Equal(Path.Combine(full[1], ModFolder.Files), ModFolder.FilesIn(magicite));
     }
 
@@ -34,7 +39,7 @@ public sealed class ModFolderTests : IDisposable
         Directory.CreateDirectory(Path.Combine(old, "master"));
 
         Assert.Null(ModFolder.FilesIn(magicite));
-        Assert.Equal(new[] { old }, ModFolder.WithFiles(new[] { old }));
+        Assert.Equal(new[] { old }, ModFolder.WithFiles(new[] { old }, () => false));
     }
 
     [Theory]

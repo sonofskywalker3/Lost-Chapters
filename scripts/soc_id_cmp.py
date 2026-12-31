@@ -80,6 +80,8 @@ PLACES: tuple[tuple[str, str], ...] = (
     (r"hits\.json \{\}", "battle_effect_asset"),
     (r"monster_copies\.json copies\{\}", "monster"),
     (r"items\.json raisers\{\}", "content"),
+    (r"items\.json casts\{\}", "content"),
+    (r"items\.json casts\.#", "ability"),
     (r"items\.json gear\{\}", "attack of content"),
     (r"items\.json gear\.(?!attack_)\w+\.#", "content"),
     (r"items\.json held\.#", "content"),

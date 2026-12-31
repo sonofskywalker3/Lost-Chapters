@@ -2,8 +2,9 @@
 
 A PR monster or armour names an attribute group (elements: type 1 weak, 2 resists) and a
 condition group (statuses it resists). Read from the base game's rows against Dawn of Souls'
-(FF1 PR 1.2.1.0 export): the eight GBA elements are attributes 1-8, the six status resistances
-conditions; resisting stone also resists the stone status, and undead are weak to attribute 9
+(FF1 PR 1.2.1.0 export): the GBA's elements are attributes 1-8, its status resistances conditions.
+Paralysis is a condition and the mind element 5: FF1 PR asks a condition group for every ailment
+(CalcExecuteFF1.AddConditionExection), an element only for Slow and Fear; resisting stone also resists the stone status, and undead are weak to attribute 9
 (holy) and never resist the stone element. Checked on the base rows: the 40 armours all agree;
 of 127 monsters, 123 status groups and 112 element groups agree (the others are the PR's own
 changes to a few fiends).
@@ -24,7 +25,7 @@ ATTRIBUTES = {
     "ice": 2,
     "lightning": 3,
     "quake": 4,
-    "paralysis": 5,
+    "mind": 5,  # Slow and Fear; no other ailment asks for an element in FF1 PR
     "stone": 6,
     "time": 7,
     "death": 8,
@@ -32,7 +33,7 @@ ATTRIBUTES = {
 CONDITIONS = {
     "silence": 5,
     "sleep": 6,
-    "mind": 7,
+    "paralysis": 7,  # what Hold does
     "darkness": 8,
     "poison": 9,
     "confuse": 11,

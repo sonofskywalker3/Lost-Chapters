@@ -95,6 +95,7 @@ class ModScript:
     own_words: bool = False
     pending: int | None = None  # the cue the plugin has not answered yet
     at: Deed = ()  # the map it has gone to
+    puppet: int | None = None  # whose part of a scene runs
 
     def run(self) -> None:
         self._start(self.name)
@@ -112,12 +113,13 @@ class ModScript:
     def _from(self, code: Script, at: int) -> None:
         """Runs from command ``at`` until the script, or a puppet's part in it, ends."""
         back: list[int] = []
-        puppets: dict[int, int] = {}
+        puppets: dict[int, tuple[int, int]] = {}
         while 0 <= at < len(code):
             self.world.step()
             c = code[at]
             op, i, s = c["mnemonic"], *_operands(c)
             at += 1
+            self._seen(op, c)
             if op in SCENERY:
                 continue
             if op == "Exit":
@@ -137,14 +139,17 @@ class ModScript:
             elif op == "BranchByPlayerDirection":
                 at = i[self.world.read(("facing",))] + 1
             elif op == "SetPuppet":
-                puppets[i[0]] = i[2]
+                puppets[i[0]] = i[1], i[2]
             elif op == "ExecPuppet":
-                for block in puppets.values():
+                for self.puppet, block in puppets.values():
                     self._from(code, block)
-                puppets = {}
+                self.puppet, puppets = None, {}
             else:
                 self._do(op, i, s)
         self.world.do(WRONG, "runs past the end")
+
+    def _seen(self, op: str, c: Command) -> None:
+        """Each command as it comes, for those who hold what is seen and heard (``soc_scenery``)."""
 
     def _holds(self, kind: str, number: int, value: int) -> bool:
         """Is this so: the condition of a Branch."""

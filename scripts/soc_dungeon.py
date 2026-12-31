@@ -4035,6 +4035,8 @@ def add_things(
         if t.twin_asset is not None and t.ref is not None:
             # its look once revealed, on its cell (shown and hidden by the plugin, Reveals.cs)
             p.entity_refs[soc_trial.twin_ref(t.ref)] = next_id
+            if t.speed:
+                floor["npcs"][str(next_id)] = soc_npcs.walk_pace(t.speed)
             twin = soc_npcs.place(
                 tpl,
                 t.x,

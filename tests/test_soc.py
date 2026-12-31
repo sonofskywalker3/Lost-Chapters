@@ -745,6 +745,33 @@ def test_a_failed_build_leaves_the_previous_mod_as_it_was(tmp_path: Path) -> Non
     assert not mod.out.exists()
 
 
+@pytest.mark.parametrize("more", [0, 1])
+def test_a_build_with_many_faults_says_a_few_and_lists_them_all(
+    tmp_path: Path, more: int
+) -> None:
+    faults = [f"fault {n}" for n in range(soc_modwriter.FAULTS_SHOWN + more)]
+    mod = soc_build.ModWriter(tmp_path / "mod")
+    mod.checks.append(lambda _: faults)
+    with pytest.raises(ValueError) as failed:
+        mod.finish()
+    said = str(failed.value)
+    assert (faults[-1] in said, str(mod.faults) in said) == (not more, bool(more))
+    assert mod.faults.read_text(encoding="utf-8").splitlines() == faults
+    # a list that cannot be written, or taken away again, hides no fault and stops no good build
+    mod.faults.unlink()
+    mod.faults.mkdir()
+    assert faults[0] in mod._say(faults)
+    mod = soc_build.ModWriter(tmp_path / "mod")
+    mod.put("g", "a", ".txt", "x", "a")
+    mod.finish()
+    mod.faults.rmdir()
+    mod.faults.write_text("old", encoding="utf-8")
+    mod = soc_build.ModWriter(tmp_path / "mod")
+    mod.put("g", "a", ".txt", "x", "a")
+    mod.finish()
+    assert not mod.faults.exists()
+
+
 def test_a_finished_build_that_cannot_take_its_place_leaves_the_last_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1974,7 +2001,10 @@ def test_an_item_casting_a_spell_takes_the_abilitys_effect() -> None:
     item_cols |= dict.fromkeys(soc_items.ABILITY_COLUMNS, "0")
     tonic = {**item_cols, "id": "33"}
     names = {("1", "33"): "<IC_BAG>Strength Tonic", ("1", "1"): "<IC_BAG>Potion"}
-    fira = dict.fromkeys(soc_items.ABILITY_COLUMNS.values(), "7") | {"id": "41"}
+    fira = dict.fromkeys(soc_items.ABILITY_COLUMNS.values(), "7") | {
+        "id": "41",
+        "system_id": "3",
+    }
     game = soc_items.Game(
         {
             "item": {"33": tonic, "1": {**item_cols, "id": "1"}},
@@ -1999,7 +2029,17 @@ def test_an_item_casting_a_spell_takes_the_abilitys_effect() -> None:
     }
     row = soc_items.item_row(game, fang, 21, spells)
     assert row["battle_function_group_id"] == "7" and row["id"] == "21"
-    assert (row["system_id"], row["sell"]) == ("2", "100")
+    # it points at the side the spell is for, and the plugin is told the spell
+    assert (row["system_id"], row["sell"]) == ("3", "100")
+    assert game.casts == {"21": 41}
+    # for a game that does not take the spell: out of the battle's list, if it does damage
+    header, harmless = list(row), {**row, "id": "22", "standard_value": "0"}
+    rows = [list(row.values()), list(harmless.values())]
+    (left,) = soc_items.unusable_without_casts(header, rows, {"21": 41, "22": 41})
+    assert dict(zip(header, left, strict=True)) == {
+        **row,
+        "battle_function_group_id": "0",
+    }
     apple = {
         "id": 36,
         "name": "Golden Apple",

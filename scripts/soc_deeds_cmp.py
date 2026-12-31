@@ -35,6 +35,7 @@ from soc_deeds_who import who_faults
 
 LOG = logging.getLogger("soc_deeds_cmp")
 Fault = tuple[str, str]
+Part = Callable[..., Iterator[Fault]]  # what holds one script to its event
 
 AT_A_CELL = re.compile(r"^sc_soc_ev_[0-9a-f]{4}_[0-9a-f]{2}(?:_k\d+)?_(\d+)_(\d+)$")
 AT_A_PERSON = re.compile(r"_at_n(\d\d)$")
@@ -140,7 +141,9 @@ def parted(
         yield name, f"event {event:04X} has {many}"
 
 
-def script_faults(rom: RomTables, mod: ModTables, built: Built) -> Iterator[Fault]:
+def script_faults(
+    rom: RomTables, mod: ModTables, built: Built, part: Part = parted
+) -> Iterator[Fault]:
     for name in sorted(mod.paths):
         script = keys.SCRIPT.match(name)
         if script is None or script["family"] != name:
@@ -160,20 +163,22 @@ def script_faults(rom: RomTables, mod: ModTables, built: Built) -> Iterator[Faul
                     at_cell,
                     way_of(place, rom.ways(number, at_cell)),
                 )
-            faults = list(parted(rom, here, name, event, place, {}))
+            faults = list(part(rom, here, name, event, place, {}))
             yield from faults
             if faults:
                 break
 
 
-def boss_faults(rom: RomTables, mod: ModTables, built: Built) -> Iterator[Fault]:
+def boss_faults(
+    rom: RomTables, mod: ModTables, built: Built, part: Part = parted
+) -> Iterator[Fault]:
     bosses = rom.original.boss_places()
     for n, (number, event) in enumerate(bosses):
         place = place_of(rom, number, event, None, 0)
         place.boss = n
         name = f"sc_soc_boss_{n:02d}"
         given = {built.bosses[n]: 0} if n in built.bosses else {}
-        yield from parted(rom, built, name, event, place, given)
+        yield from part(rom, built, name, event, place, given)
     for name in mod.paths:
         if (boss := BOSS.match(name)) and int(boss[1]) >= len(bosses):
             yield name, "is no boss of the ROM's"

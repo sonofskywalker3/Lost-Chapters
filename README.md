@@ -313,7 +313,7 @@ Lost Chapters gets better every time someone tries it and tells me what went wro
 - **Yosituna**: tried the first beta on Steam, found the freeze at the Lich statue in the entrance of Earthgift
   Shrine, and sent the log that led me straight to the fix in 0.1.1. Then played the whole shrine and found that
   Optimize ignored the new gear and that the bestiary skipped number 129, both fixed in 0.1.3. And then found
-  everything that 0.1.5 fixes: the missing scenes, the entrance doors, and the two problems on Steam.
+  the missing scenes, the entrance doors and the two problems on Steam that 0.1.5 has fixes for.
 
 ## Credits
 

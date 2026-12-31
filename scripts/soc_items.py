@@ -42,6 +42,7 @@ import soc_sort
 import soc_weaponlooks
 from legacy.ff1 import layout
 from soc_build import MASTER_DIR, ModWriter, add_rows, add_text, read_rows
+from soc_modwriter import csv_text
 
 log = logging.getLogger("soc_items")
 
@@ -162,6 +163,9 @@ FLASK_EFFECTS = frozenset({"restore_hp", "restore_mp", "elixir"})
 SOMA_CHARGES = 1
 FULL_CHARGES = 9  # the most charges a spell level holds
 RAISERS_FILE = "items.json"
+# the item table for a game that does not take a spell from the plugin (Core/ModFolder.cs, Casts.cs)
+WITHOUT_CASTS = f"without-casts/{MASTER_DIR.as_posix()}/item.csv"
+BATTLE_FUNCTION, POWER = "battle_function_group_id", "standard_value"
 # Key items the Soul of Chaos events give and take (Whisperwind's trading chain, event items
 # 18 on) that the PR lacks: a row as its own key items (type 2, the Crown's)
 KEY_ITEM_MODEL = "Crown"
@@ -179,6 +183,9 @@ ABILITY_COLUMNS = {  # item column <- ability column, for an item casting the ab
     "menu_function_group_id": "menu_function_group_id",
     "battle_function_group_id": "battle_function_group_id",
 }
+# whom FF1 PR points at first when the target is chosen: 1, 2 and 4 the party, the others the foes
+# (BattleTargetSelectController.GetDefaultState, 1.2.1.0). An item used in battle takes its spell's
+AIM_COLUMN = "system_id"
 ITEM_USE_NONE = "0"  # system_id: an item with no use (the key items' value)
 
 
@@ -237,6 +244,7 @@ class Game:
     abilities: dict[str, dict[str, str]]  # normalised name -> ability row
     spells: list[dict[str, Any]] = field(default_factory=list)  # GBA spells, by id
     reduced: dict[str, str] = field(default_factory=dict)  # GBA name -> why
+    casts: dict[str, int] = field(default_factory=dict)  # new item -> ability it casts
     species_groups: dict[frozenset[int], str] = field(default_factory=dict)
 
 
@@ -484,6 +492,22 @@ def dodge_look(game: Game, name: str, row: dict[str, str]) -> None:
         row[DODGE_COLUMN] = game.tables["armor"][like][DODGE_COLUMN]
 
 
+def unusable_without_casts(
+    header: list[str], rows: list[list[str]], casts: dict[str, int]
+) -> list[list[str]]:
+    """The rows of the items whose spell does damage, made such that FF1 PR does not offer them in battle.
+
+    Without the spell its damage routine finds nothing to work with, and the battle never goes on; the other
+    spells do go on."""
+    at, function, power = (header.index(c) for c in ("id", BATTLE_FUNCTION, POWER))
+    out = []
+    for row in rows:
+        if row[at] in casts and row[power] != "0":
+            out.append(list(row))
+            out[-1][function] = "0"
+    return out
+
+
 def item_row(
     game: Game, new: dict[str, Any], new_id: int, spells: list[dict[str, Any]]
 ) -> dict[str, str]:
@@ -509,8 +533,12 @@ def item_row(
         else:
             for col, acol in ABILITY_COLUMNS.items():
                 row[col] = ab[acol]
-            if spell is None:  # a field-only spell (Emergency Exit: Exit)
-                row["battle_function_group_id"] = "0"
+            if spell is not None:
+                row[AIM_COLUMN] = ab[AIM_COLUMN]
+                # FF1 PR finds no spell for a plain item: the plugin (Casts.cs) is told it
+                game.casts[str(new_id)] = int(ab["id"])
+            else:  # a field-only spell (Emergency Exit: Exit)
+                row[BATTLE_FUNCTION] = "0"
     elif effect in EFFECT_MODEL:
         row = dict(rows[by[soc_content.norm(EFFECT_MODEL[effect])]])
         if effect == "faerie_tonic":
@@ -737,6 +765,11 @@ def add_all(
             rank_gear(game, kind, new_rows, order)
         if new_rows:
             add_rows(mod, export, TABLE[kind], new_rows)
+            if kind == "item" and game.casts:
+                header = game.headers[kind]
+                mod.extra_files[WITHOUT_CASTS] = csv_text(
+                    header, unusable_without_casts(header, new_rows, game.casts)
+                )
             add_rows(mod, export, "content", content_rows)
             add_text(mod, export, text)
             log.info("added %d %s rows", len(new_rows), kind)
@@ -745,12 +778,13 @@ def add_all(
         soc_sort.write(mod, export, places)
     if jobs.added:
         add_rows(mod, export, "job_group", jobs.added)
-    if raisers or gear:
+    if raisers or gear or game.casts:
         if gear:
             gear.update(GEAR_CONSTANTS)
         mod.extra_files[RAISERS_FILE] = json.dumps(
             {
                 "raisers": raisers,
+                "casts": game.casts,
                 "gear": gear,
             },
             indent=1,

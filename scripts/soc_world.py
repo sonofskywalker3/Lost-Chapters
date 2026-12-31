@@ -62,7 +62,7 @@ TERRAIN_ATTRIBUTE = {
     DOCK: 1,
     MOUNTAIN: 19,
     RIVER: 10,
-    WATERFALL: 21,
+    WATERFALL: 11,  # as Map_10010 has at (47,20) and (47,21): the canoe goes up it
     AIRSHIP_LAND: 4,
 }
 # Walkable land by Dawn of Souls' class (its world backgrounds, soc_encounters.WORLD_TERRAIN_BACKGROUNDS: 0-3

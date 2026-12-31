@@ -52,6 +52,48 @@ CHECKS: dict[str, tuple[str, ...]] = {
         *("--mod", MOD, "--gba", GBA, "--export", EXPORT, "--rom", ROM),
     ),
     "scripts and chests": ("soc_things_cmp.py", MOD, "--gba", GBA),
+    "dungeon doors": (
+        "soc_locks_cmp.py",
+        *(MOD, "--gba", GBA, "--rom", ROM, "--export", EXPORT),
+    ),
+    "floors' start": ("soc_startup_cmp.py", MOD, "--gba", GBA),
+    "people": (
+        "soc_people_cmp.py",
+        *(MOD, "--gba", GBA, "--rom", ROM, "--export", EXPORT),
+    ),
+    "what the plugin is told": (
+        "soc_told_cmp.py",
+        *(MOD, "--gba", GBA, "--rom", ROM),
+    ),
+    "what the plugin is told of gear": (
+        "soc_told_gear_cmp.py",
+        *(MOD, "--gba", GBA, "--export", EXPORT),
+    ),
+    "gear": (
+        "soc_gear_cmp.py",
+        *(MOD, "--gba", GBA, "--export", EXPORT),
+    ),
+    "monsters": (
+        "soc_monsters_cmp.py",
+        *(MOD, "--gba", GBA, "--export", EXPORT),
+    ),
+    "fights": (
+        "soc_fights_cmp.py",
+        *(MOD, "--gba", GBA, "--rom", ROM, "--export", EXPORT),
+    ),
+    "scenery": (
+        "soc_scenery_cmp.py",
+        *(MOD, "--gba", GBA, "--rom", ROM, "--export", EXPORT),
+    ),
+    "floors": (
+        "soc_floor_cmp.py",
+        *(MOD, "--gba", GBA, "--export", EXPORT),
+    ),
+    "maps' settings and lists": (
+        "soc_lists_cmp.py",
+        *(MOD, "--gba", GBA, "--export", EXPORT),
+    ),
+    "packages": ("soc_package_cmp.py", *(MOD, "--export", EXPORT)),
 }
 
 

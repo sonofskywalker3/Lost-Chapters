@@ -205,6 +205,7 @@ public sealed class Plugin : BasePlugin
         Part("battles", harmony => Battles.Install(harmony, mod));
         Part("trial", harmony => Trial.Install(harmony, mod));
         Part("items", harmony => Items.Install(harmony, mod));
+        Part(Casts.Name, harmony => Casts.Install(harmony, mod));
         Part("gear", harmony => Gear.Install(harmony, mod));
         Part("gear attacks", harmony => GearAttacks.Install(harmony, mod));
         Part("people", harmony => People.Install(harmony, mod));
@@ -399,7 +400,7 @@ public sealed class Plugin : BasePlugin
     public static string[] ModFolders(string importDirectory)
     {
         string[] mods = Directory.GetDirectories(importDirectory);
-        return handedOver ? ModFolder.WithFiles(mods) : mods;
+        return handedOver ? ModFolder.WithFiles(mods, Casts.Work) : mods;
     }
 
     private static void DropEmptyEntry(string addressName, ResourceManager __instance)

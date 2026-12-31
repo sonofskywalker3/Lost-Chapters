@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace SoulOfChaos.Core;
@@ -14,6 +16,10 @@ public static class ModFolder
     public const string Mod = "SoulOfChaos";
     public const string Files = "plugin-files";
 
+    /// <summary>In the mod's files: the item table for a game that does not take a spell from Casts.cs. An item whose
+    /// spell does damage would stop the battle for good there, so in this table it cannot be used in battle.</summary>
+    public const string WithoutCasts = "without-casts";
+
     /// <summary>The folder of the mod's files for a mod folder in Magicite's; null when it is not there.</summary>
     public static string? FilesIn(string importDirectory)
     {
@@ -21,18 +27,27 @@ public static class ModFolder
         return Directory.Exists(files) ? files : null;
     }
 
-    /// <summary>Magicite's mod folders in its own order, with the mod's files' folder in the mod folder's place.</summary>
-    public static string[] WithFiles(string[] mods)
+    /// <summary>Magicite's mod folders in its own order, with the mod's files' folder in the mod folder's place.
+    /// Of two rows with one id Magicite keeps the later folder's, so the table without casts comes after every mod's.</summary>
+    public static string[] WithFiles(string[] mods, Func<bool> casts)
     {
-        var folders = (string[])mods.Clone();
-        for (int i = 0; i < folders.Length; i++)
+        var folders = new List<string>();
+        string? last = null;
+        foreach (string mod in mods)
         {
-            string files = Path.Combine(folders[i], Files);
-            if (string.Equals(Path.GetFileName(folders[i]), Mod, System.StringComparison.OrdinalIgnoreCase) && Directory.Exists(files))
+            string files = Path.Combine(mod, Files);
+            bool own = string.Equals(Path.GetFileName(mod), Mod, StringComparison.OrdinalIgnoreCase) && Directory.Exists(files);
+            folders.Add(own ? files : mod);
+            string without = Path.Combine(files, WithoutCasts);
+            if (own && Directory.Exists(without) && !casts())
             {
-                folders[i] = files;
+                last = without;
             }
         }
-        return folders;
+        if (last != null)
+        {
+            folders.Add(last);
+        }
+        return folders.ToArray();
     }
 }

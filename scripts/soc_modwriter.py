@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import shutil
 import time
 from collections.abc import Callable
@@ -24,6 +25,8 @@ KEYS_FILE = "soulofchaos.json"
 # every file of the mod's folder, which the plugin looks for at the start (Core/PluginKeys.cs)
 FILE_LIST = "files.json"
 RENAME_TRIES, RENAME_PAUSE = 40, 0.5
+log = logging.getLogger(__name__)
+FAULTS_SHOWN = 5  # in the message of a build that failed its checks
 TAB = chr(9)
 NEWLINE = chr(10)
 
@@ -85,11 +88,13 @@ class ModWriter:
 
     STAGING_SUFFIX = ".building"
     LAST_SUFFIX = ".last"  # the last build, while the new one takes its place
+    FAULTS_SUFFIX = ".faults.txt"  # all that the checks found in a build that failed
 
     def __init__(self, out: Path, inside: str = "") -> None:
         """``inside``: the folder under ``out`` that takes every file (FILES_FOLDER)."""
         self.final = out
         self.staging = out.with_name(out.name + self.STAGING_SUFFIX)
+        self.faults = out.with_name(out.name + self.FAULTS_SUFFIX)
         self.out = self.staging / inside
         if self.staging.exists():
             shutil.rmtree(self.staging)
@@ -215,7 +220,8 @@ class ModWriter:
         problems = [p for check in self.checks for p in check(self.out)]
         if problems:
             self.abort()
-            raise ValueError("the build failed its checks: " + "; ".join(problems))
+            raise ValueError(self._say(problems))
+        self._forget_faults()
         files = sorted(
             f.relative_to(self.out).as_posix()
             for f in self.out.rglob("*")
@@ -241,6 +247,28 @@ class ModWriter:
             raise
         if last.exists():
             shutil.rmtree(last)
+
+    def _forget_faults(self) -> None:
+        """An earlier build's faults; a file somebody has open does not stop a good build."""
+        try:
+            self.faults.unlink(missing_ok=True)
+        except OSError as e:
+            log.warning("%s is of an earlier build; not removed: %s", self.faults, e)
+
+    def _say(self, problems: list[str]) -> str:
+        """One line, which the installer shows whole: how many, the file with all of them, and the first few."""
+        first = "; ".join(problems[:FAULTS_SHOWN])
+        listed = f"listed in {self.faults}"
+        try:
+            self.faults.write_text(NEWLINE.join(problems) + NEWLINE, encoding="utf-8")
+        except OSError as e:
+            listed = f"not all listed ({e})"
+        if len(problems) <= FAULTS_SHOWN:
+            return f"the build failed its checks: {first}"
+        return (
+            f"the build failed its checks: {len(problems)} faults, {listed}; "
+            f"the first {FAULTS_SHOWN}: {first}"
+        )
 
     def abort(self) -> None:
         if self.staging.exists():

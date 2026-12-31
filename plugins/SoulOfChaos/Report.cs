@@ -102,6 +102,18 @@ internal static class Report
         }
     }
 
+    /// <summary>Found out after the start: a part does not do its work.</summary>
+    /// <param name="line">What that means for the player.</param>
+    internal static void NotWorking(string part, string line)
+    {
+        Result.NotWorking(part);
+        Plugin.Log.LogError(line);
+        if (ended)
+        {
+            End();
+        }
+    }
+
     /// <summary>The mod stays out of the game.</summary>
     /// <param name="advice">What the player can do about it.</param>
     internal static void NotLoaded(string reason, string? advice = null)

@@ -85,6 +85,15 @@ public sealed class StartResult
         }
     }
 
+    /// <summary>A part that went in, or did not, turns out not to do its work.</summary>
+    public void NotWorking(string part)
+    {
+        if (!failed.Contains(part))
+        {
+            failed.Add(part);
+        }
+    }
+
     /// <summary>The mod stays out of the game; the first reason stands.</summary>
     public void NotLoaded(string reason) => refused ??= reason;
 
