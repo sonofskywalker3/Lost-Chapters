@@ -107,6 +107,7 @@ FF1_PR_ORDER = {0x138A: [0, 4, 1, 2, 7, 3], 0x233C: INN_ORDER, 0x23F4: INN_ORDER
 
 # the folder of the item table for a game that does not take a spell from the plugin
 WITHOUT_CASTS = "without-casts"
+PACKS = "packs"  # the one row that counts beside a picture of another mod's
 Source = tuple[sl.Ref, sl.Ref | None]  # a line, and the name its %0 is filled with
 
 
@@ -176,9 +177,10 @@ def source(key: str, original: Original, first: dict[sl.Ref, str]) -> Source | N
 
 
 def rows(mod: Path, table: str) -> Iterator[dict[str, str]]:
-    """The mod's rows of a table, without those only another version of the game gets."""
+    """The mod's rows of a table, without those that count only in another version of the game or
+    beside another mod's pictures."""
     for path in sorted(mod.rglob(table)):
-        if WITHOUT_CASTS in path.relative_to(mod).parts:
+        if {WITHOUT_CASTS, PACKS} & set(path.relative_to(mod).parts):
             continue
         with path.open(encoding="utf-8-sig", newline="") as f:
             yield from csv.DictReader(f)

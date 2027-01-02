@@ -18,7 +18,7 @@ import soc_languages_keys as keys
 Cell = tuple[int, int]
 TILE = 16
 UNREAD = frozenset({".png"})
-TEXT_NAME = re.compile(r"^system_[a-z]+\.txt$")
+TEXT_NAME = re.compile(r"^(system|story_cha)_[a-z]+\.txt$")
 GIL_LINE, ITEM_LINE = "MSG_SOC_CHEST_GIL", "MSG_SOC_CHEST_ITEM"
 
 PLUGIN = Path(__file__).resolve().parents[1] / "plugins" / "SoulOfChaos"

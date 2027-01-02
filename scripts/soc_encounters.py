@@ -44,6 +44,11 @@ BASE_STEPS = (100, 150)  # the PR's range on every base dungeon floor (FF1 PR 1.
 NO_ENCOUNTERS = 0
 SIZES = ("small", "large", "fiend")
 SIZE_ALIAS = {"guest_boss": "fiend"}  # a guest boss is laid out as the fiends are
+# GBA monster -> its x in FF1 PR's rows, instead of the base layout's (45). The Phantom Train is cut off at its
+# left: Dawn of Souls draws it from the screen's own edge, and so it must stand here. Measured in
+# FF1 PR 1.2.1.0: one of x is one pixel of the picture (3.333 screen pixels at 720p), and a picture's middle is 82
+# of them from the screen's edge with x 0; the train's is 112 wide, so its first column is the screen's at 56 - 82
+AT_THE_EDGE = {0x8F: "-26"}
 
 
 def expected_steps(rates: list[int], out_of: int) -> float:
@@ -166,7 +171,7 @@ def counts(formation: dict[str, Any]) -> list[tuple[int, int]]:
 
 
 # what each Dawn of Souls layout holds, by monster size: a formation's counts beyond it are cut in
-# group order (audit, monsters B5: the ROM's tables against the battles DoS fields)
+# group order (the ROM's tables against the battles DoS fields)
 LAYOUT_CAPACITY: dict[str, dict[str, int]] = {
     "nine_small": {"small": 9},
     "nine_small_with_flyers": {"small": 9},
@@ -318,6 +323,10 @@ class Builder:
         for slot, size in lay.slots:
             # a layout with room to spare: its extra slots stay empty
             row[f"monster{slot}"] = str(pool[size].pop(0)) if pool[size] else "0"
+        for m, x in AT_THE_EDGE.items():
+            for slot, _ in lay.slots:
+                if row[f"monster{slot}"] == str(self.pr_monster.get(m, m + 1)):
+                    row[f"monster{slot}_x_position"] = x
         self.parties[key] = self.next_party
         self.next_party += 1
         self.rows.append([row[h] for h in self.header])

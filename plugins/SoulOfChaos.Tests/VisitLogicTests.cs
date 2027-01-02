@@ -276,7 +276,7 @@ public class VisitLogicTests
         };
 
         /// <summary>A save that owns the ship (parked at a world port on a layer depth the old code could not
-        /// keep: A21 part 4) and the canoe, NOT the airship.</summary>
+        /// keep) and the canoe, NOT the airship.</summary>
         public static StayGame NoAirship() => new()
         {
             Real = new()

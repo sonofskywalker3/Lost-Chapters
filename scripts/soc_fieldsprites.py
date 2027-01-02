@@ -112,7 +112,7 @@ PLAY_SPEED, LOOP = 0.4, 3  # FF1 PR's NPC animations (mo_ff1_n024_c00)
 # FF1 PR's AnimationPlayMode 1 Loop plays standing too (3 LinkToMovement only while moving), its
 # play_speed the whole cycle in seconds. Dawn of Souls' looping objects' state 0 cycle in game frames
 # (state table at arrangement +0xA, (frame, frames shown) pairs): ruby 0x58 4 x 12, spirit 0x7D 5 x 6
-LOOP_ALWAYS, GBA_FPS, OBJECT_CYCLES = 1, 60, {0x58: 48, 0x7D: 30}  # C97
+LOOP_ALWAYS, GBA_FPS, OBJECT_CYCLES = 1, 60, {0x58: 48, 0x7D: 30}
 LUMA = (0.299, 0.587, 0.114)
 VOTE_LUMA = 60  # how far apart in brightness a vote's two colours may be (0-255)
 

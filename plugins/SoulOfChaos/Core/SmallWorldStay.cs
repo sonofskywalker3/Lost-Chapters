@@ -133,7 +133,7 @@ public sealed class SmallWorldStay
         return true;
     }
 
-    /// <summary>A save made before S4 kept the player's own vehicles aside (<see cref="VehicleLogic.IsKept"/>) and
+    /// <summary>A save made by a build before 2026-12-01 kept the player's own vehicles aside (<see cref="VehicleLogic.IsKept"/>) and
     /// lent the real entries and release flags to the small world. Returns the player's own entries to put back
     /// (the one repair of base state, Vehicles.cs), and turns real entries standing on <paramref name="map"/> into
     /// this stay's; null for any other save.</summary>

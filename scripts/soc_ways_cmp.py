@@ -26,6 +26,7 @@ from typing import Any
 
 import soc_floor
 import soc_languages_keys as keys
+import soc_mends
 from legacy.ff1.regions import open_rom
 from soc_deeds_tables import (
     BUILT_WORLD,
@@ -148,6 +149,8 @@ def start_faults(rom: RomTables, mod: ModTables) -> Iterator[Fault]:
         for name, (ours, theirs) in fixed.items():
             if ours != theirs:
                 yield f"dungeon {number}", f"its {name}: {ours}, the ROM's {theirs}"
+        for fault in soc_mends.order_faults(want, got["order_swaps"]):
+            yield f"dungeon {number}", fault
         for entry in got["pool"] + got["alternate_entries"]:
             floor = rom.maps[entry["map"] - keys.MAPS_FROM]["floor"]
             theirs = [(p["x"], p["y"]) for p in floor["start_points"]]

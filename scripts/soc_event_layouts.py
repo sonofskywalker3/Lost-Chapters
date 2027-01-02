@@ -1,5 +1,5 @@
 """The event audit's operand-layout section (``soc_event_audit.py``): built commands whose filled operand slots
-match no use of the same command in FF1 PR's own scripts. C7's silent jingle was one (MsgFunfare's song in
+match no use of the same command in FF1 PR's own scripts. A jingle that stayed silent was one (MsgFunfare's song in
 operand 0, FF1 PR's in operand 2), invisible to every comparison of commands by name.
 
 Each layout found is either explained below (read in the decompile or the plugin, with the reason) or listed as
@@ -48,7 +48,7 @@ EXPLAINED = {
         "ChangeMap",
         "slots i0 i1 i3",
     ): "go on (iValues[3] 1) with no arrival script: FF1 PR's go-on changes "
-    "all name one (sc_e_0002); open, C106",
+    "all name one (sc_e_0002)",
 }
 
 

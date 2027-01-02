@@ -16,7 +16,9 @@ import soc_build
 import soc_languages as sl
 import soc_languages_check as check
 import soc_languages_original as original
+import soc_languages_words as words
 import soc_pages
+import soc_speakers
 
 R = sl.Ref
 US = {
@@ -63,7 +65,7 @@ LINES = {
     "MSG_MAP_NAME_SOC_M916": "B7",
     "MSG_SOC_CHEST_GIL": "(NUM) gil lay hidden in here!",
     "MSG_SOC_EV_2422_LOCK": "This one stays shut.",
-    # C82: the chest's "empty" line is Dawn of Souls' 0xF2, not FF1 PR's MSG_OTHER_14
+    # the chest's "empty" line is Dawn of Souls' 0xF2, not FF1 PR's MSG_OTHER_14
     "MSG_SOC_CHEST_EMPTY": "Not a thing in it.",
 }
 PR_EN = {"MSG_CHS_04": "This one stays shut."}
@@ -75,6 +77,21 @@ HINTS = {
 
 def traced() -> sl.Traced:
     return sl.trace(LINES, US, PR_EN, HINTS)
+
+
+def test_an_mp_item_says_what_it_does_with_spell_charges():
+    key = "MSG_SOC_ITEM_INF_32"
+    lines = {key: "The old words.", "MSG_SOC_ITEM_INF_36": "Raises HP."}
+    for lang in ("en", "de", "fr", "it", "es", "ja"):
+        built = words.true_here(lines, lang)
+        assert built == {**lines, key: words.TRUE_HERE[key][lang]}
+        none = sl.Traced(
+            refs={}, composed={}, pr_keys={}, mod_own={}, same={}, missing=[]
+        )
+        for text, wrong in ((built, 0), (lines, 1)):
+            only = {key: text[key]}
+            report = check.compare_language(only, only, none, {}, {}, lang)
+            assert len(report.different) == wrong
 
 
 def test_each_line_is_traced_to_its_rom_source() -> None:
@@ -239,6 +256,60 @@ class FakeLanguages:
             "de": {k: v.upper() for k, v in lines.items()},
             "ja": {k: f"「{v}」" for k, v in lines.items()},
         }
+
+
+@pytest.mark.parametrize(
+    ("lang", "line", "name", "words"),
+    [
+        ("en", "????: Who is that...", "????", "Who is that..."),
+        (
+            "en",
+            "Dark Bahamut: These remain:\\n%s: %d",
+            "Dark Bahamut",
+            "These remain:\\n%s: %d",
+        ),
+        ("en", "You found: nothing", "You found", "nothing"),
+        (
+            "en",
+            "Nobody says this.<P>\\nWarning: it is a wall",
+            "",
+            "Nobody says this.<P>\\nWarning: it is a wall",
+        ),
+        ("fr", "Thule : Le bateau", "Thule", "Le bateau"),
+        ("ja", "？？？「侵入者…」", "？？？", "侵入者…"),
+        (
+            "ja",
+            "？？？「あ「い」\\n　う　え<P>\\n　お」",
+            "？？？",
+            "あ「い」\\nう　え<P>\\nお",
+        ),
+        ("ja", "「あ\\n　い」", "", "「あ\\n　い」"),
+        ("ja", "「侵入者…」", "", "「侵入者…」"),
+    ],
+)
+def test_a_speakers_name_is_parted_from_the_words_and_put_back(
+    lang: str, line: str, name: str, words: str
+) -> None:
+    assert soc_speakers.parted(line, lang) == (name, words)
+    assert soc_speakers.joined(name, words, lang) == line
+
+
+def test_a_speakers_name_goes_on_the_plate_in_every_language(tmp_path: Path) -> None:
+    """Under the line's key in story_cha; a line that is no dialogue keeps its colon."""
+    (tmp_path / "export" / "message_xbox").mkdir(parents=True)
+    mod = soc_build.ModWriter(tmp_path / "mod")
+    soc_build.add_text(
+        mod,
+        tmp_path / "export",
+        {"MSG_SOC_BOSS_00_0": "????: Come", "MSG_SOC_ITEM_INF_1": "Spell: Haste"},
+    )
+    mod.finish()
+    folder = next((tmp_path / "mod").rglob("system_en.txt")).parent
+    for lang in ("en", "ko"):
+        said = (folder / f"system_{lang}.txt").read_text(encoding="utf-8")
+        assert said == "MSG_SOC_BOSS_00_0\tCome\nMSG_SOC_ITEM_INF_1\tSpell: Haste\n"
+        plates = (folder / f"story_cha_{lang}.txt").read_text(encoding="utf-8")
+        assert plates == "MSG_SOC_BOSS_00_0\t????\n"
 
 
 def test_the_build_writes_each_language_of_the_rom_and_its_first_in_the_others(

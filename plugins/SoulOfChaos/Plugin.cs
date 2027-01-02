@@ -25,7 +25,7 @@ namespace SoulOfChaos;
 /// this plugin too, and it looks for the files themselves only where this plugin sends it, so that without
 /// it the game stays as it was (Core/PluginKeys.cs, Core/ModFolder.cs).
 /// </summary>
-[BepInPlugin(Guid, "Soul of Chaos", "0.1.5")]
+[BepInPlugin(Guid, "Soul of Chaos", "0.1.6")]
 // not a hard one: without Magicite the player is told what is missing, which needs this plugin loaded
 [BepInDependency(MagiciteGuid, BepInDependency.DependencyFlags.SoftDependency)]
 public sealed class Plugin : BasePlugin
@@ -151,6 +151,8 @@ public sealed class Plugin : BasePlugin
         {
             return false;
         }
+        // before the loading, which asks it for the folders
+        Part("other mods' pictures", harmony => Packs.Install(harmony, mod, finder, magiciteFiles));
         if (!Part(LoadingPart, harmony => InstallLoading(harmony, lister, finder)))
         {
             Report.NotLoaded("the game or Magicite could not be made to load the mod's files");
@@ -193,6 +195,7 @@ public sealed class Plugin : BasePlugin
         // each part on its own: one that cannot hook in (a changed game build) leaves the rest
         Part("loading a file", Loading.Install); // the parts below ask it
         Part("wipe-outs", harmony => WipeOut.Install(harmony, mod));
+        Part("the dark between a lost battle and the entrance", Curtain.Install, matters: false);
         Part("field menu", harmony => FieldMenu.Install(harmony));
         Part("visits", harmony => Visits.Install(harmony, mod));
         Part("return points", harmony => ReturnPoints.Install(harmony, mod));
@@ -228,6 +231,7 @@ public sealed class Plugin : BasePlugin
             Part("bestiary backgrounds", harmony => BestiaryBackgrounds.Install(harmony));
         }
         Part("hits", harmony => Hits.Install(harmony, mod));
+        Part("hands", harmony => Hands.Install(harmony, mod));
         Part("bestiary", harmony => Bestiary.Install(harmony, mod));
         Part("dos battle", harmony => DosBattle.Install(harmony, mod));
         Part("save list", harmony => SaveList.Install(harmony));
@@ -400,7 +404,7 @@ public sealed class Plugin : BasePlugin
     public static string[] ModFolders(string importDirectory)
     {
         string[] mods = Directory.GetDirectories(importDirectory);
-        return handedOver ? ModFolder.WithFiles(mods, Casts.Work) : mods;
+        return handedOver ? Packs.Folders(ModFolder.WithFiles(mods, Casts.Work)) : mods;
     }
 
     private static void DropEmptyEntry(string addressName, ResourceManager __instance)

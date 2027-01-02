@@ -131,6 +131,7 @@ SPEED_IDS = {2: 4, 3: 2, 4: 1}
 PLAYER_SPEED_ID = 1
 # tiles nobody wanders onto: doors and stairs (ROM 0x08057E3A)
 CLOSED_TILES = range(2, 16)
+ALL_SHUT = 15  # GBA collision: no side of the cell can be crossed
 
 
 def walk_pace(speed: int) -> tuple[float, float]:
@@ -146,6 +147,23 @@ def closed_cells(gba: dict[str, Any]) -> list[list[int]]:
     cells = {(i % w, i // w) for i, t in enumerate(gba["tiles"]) if t in CLOSED_TILES}
     cells |= {(t["x"], t["y"]) for t in gba["triggers"] if t["kind"] == "next_floor"}
     return [list(c) for c in sorted(cells)]
+
+
+def shut_cells(gba: dict[str, Any]) -> list[list[int]]:
+    """The ground of a world that is shut to people (its mountains and its water, ROM 0x08057CE8: no side of the
+    cell can be crossed), where it borders ground that is not. The built world has no collision there."""
+    w, h, walls = gba["width"], gba["height"], list(gba["collision"])
+    for x, y in gba.get("canoe", []):  # open for the party's canoe alone
+        walls[y * w + x] = ALL_SHUT
+    return [
+        [i % w, i // w]
+        for i, wall in enumerate(walls)
+        if wall == ALL_SHUT
+        and any(
+            walls[(i // w + dy) % h * w + (i % w + dx) % w] != ALL_SHUT
+            for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0))
+        )
+    ]
 
 
 def wander(speed: int) -> dict[str, int]:
@@ -640,7 +658,7 @@ def translate(
     commands (``soc_trial``); ``npc_number`` is the event's NPC's number on its map (0x9D hides it); ``floor_party``
     a party of the floor's random battles, for 0x94 (the plugin draws the real one).
     ``toytown``: the hide-and-seek commands branch on the visit's pattern (``soc_trial``).
-    ``switched``: the map's NPCs built as a still copy and a walking copy by a flag (C89,
+    ``switched``: the map's NPCs built as a still copy and a walking copy by a flag (
     ``soc_poses.switched_poses``); 0x20 letting one go swaps them, so it walks on from there.
     ``start_up``: the commands are a map's start-up script, whose 0x30 action 2 hides a map NPC.
     ``npc_facing``: the way the event's NPC faces on its map (its state until a 0x21 changes it:

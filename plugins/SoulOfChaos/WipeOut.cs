@@ -212,6 +212,7 @@ internal static class WipeOut
         lost = null;
         dest = where;
         pending = dest;
+        Curtain.BattleLost(where.Map);
         // the boss's after-battle script was reserved before the battle (the next form's battle,
         // or the flag that marks it beaten): a lost battle must not run it
         string? reserved = reserver?.reservedScript;

@@ -1,0 +1,79 @@
+kind	id	does
+item	20005	function 13, power 3, reach 1, picture 92
+item	20008	function 50, power 999, reach 2, picture 91
+item	20019	function 47, reach 4, condition 4, element 5, picture 44, casts 20
+item	20020	function 10, power 40, reach 4, condition 4, element 2, picture 37, casts 36
+item	20021	function 10, power 30, reach 4, condition 4, element 1, picture 31, casts 25
+item	20022	function 10, power 30, reach 4, condition 4, element 3, picture 34, casts 26
+item	20023	function 38, reach 1, condition 4, picture 21, casts 62
+item	20024	function 19, reach 2, condition 4, picture 17, casts 22
+item	20025	function 35, reach 2, condition 4, picture 19, casts 30
+item	20026	function 36, reach 2, condition 4, picture 18, casts 16
+item	20027	function 37, reach 2, condition 4, picture 20, casts 54
+item	20028	function 42, reach 1, condition 4, picture 47, casts 35
+item	20029	function 14, reach 3, condition 4, element 5, picture 46, casts 27
+item	20030	function 44, reach 3, condition 4, element 6, picture 53, casts 59
+item	20032	function 13, power 9, reach 1, picture 92
+weapon	20103	casts 14, swing 96
+weapon	20105	swing 96
+weapon	20106	drain_quarter of 5, swing 100
+weapon	20107	"casts 68, swing 20000 in {""EF_FF1_HitSlashSPurple00"": {""_GradientBlackColor"": [255, 8, 0], ""_GradientWhiteColor"": [255, 205, 148]}, ""EF_FF1_HitSlashSPurple01"": {""_GradientWhiteColor"": [255, 90, 0]}}"
+weapon	20121	swing 99
+weapon	20122	swing 100
+weapon	20125	casts 34, swing 107
+weapon	20127	casts 51, swing 106
+weapon	20128	swing 109
+weapon	20130	casts 63, swing 105
+weapon	20131	casts 65, swing 110
+weapon	20132	power_from_hp, swing 101
+weapon	20135	swing 134
+weapon	20136	swing 134
+weapon	20138	swing 132
+weapon	20139	casts 6, swing 134
+weapon	20145	swing 135
+weapon	20148	slays 5, swing 135
+weapon	20149	casts 37, sure_critical, swing 136
+weapon	20150	swing 136
+weapon	20154	swing 121
+weapon	20161	casts 39, holy_half_more of 63, swing 117
+weapon	20162	casts 65, swing 116
+weapon	20163	casts 40, swing 116
+armour	20209	fire_immune of 1
+armour	20240	cancel_third
+armour	20245	charges_10
+armour	20247	max_hp_25
+armour	20267	wears 20002
+ability	20486	type 13, function 6, reach 4, element 5, hit 72, picture 64
+ability	20491	type 2, function 10, power 20, reach 3, condition 4, element 3, hit 24, picture 33
+ability	20492	type 2, function 10, power 96, reach 3, condition 4, element 1, hit 32, picture 20003, changed: colours field sizes with 5a3d16b9
+ability	20493	type 13, function 44, reach 3, element 6, hit 64, picture 20004, changed: colours field with 760967f0
+ability	20494	type 3, function 10, power 1, reach 3, hit 255, picture 108, always 1
+ability	20495	type 13, function 10, power 64, reach 4, hit 32, picture 137
+ability	20496	type 13, function 10, power 100, reach 4, hit 107, picture 138
+ability	20497	type 13, function 10, power 80, reach 4, hit 32, picture 66
+ability	20498	type 13, function 15, reach 3, element 7, hit 96, picture 20002, changed: walk without f755c623
+ability	20499	type 3, function 10, power 50, reach 3, hit 24, picture 32
+ability	20500	type 13, function 15, reach 3, hit 96, picture 74
+ability	20501	type 13, function 10, power 80, reach 4, hit 32, picture 20001, changed: colours field sizes with without aa924889
+borrowed	6	by 20137
+borrowed	21	by 20130
+borrowed	63	by 20154
+touch	20060	gives 7, by 2
+touch	20068	gives 7, by 2
+touch	20133	gives 9
+touch	20158	gives 9, by 1
+touch	20161	gives 9, by 1
+touch	20162	gives 9, by 1
+touch	20165	gives 9, by 1
+touch	20166	gives 9, by 1
+touch	20168	gives 7, by 2
+touch	20169	gives 7, by 2
+touch	20175	gives 9, by 1
+touch	20176	gives 7, by 2
+touch	20181	gives 4
+touch	20183	gives 7, by 2
+touch	20186	gives 9, by 1
+touch	20187	gives 7, by 2
+touch	20189	gives 4
+touch	20190	gives 9, by 1
+touch	20194	gives 9, by 1

@@ -536,7 +536,7 @@ def test_flag_modes_4_to_7_are_the_events_own_and_0x29_is_a_next_line() -> None:
 
 @pytest.mark.rom
 def test_rom_shut_doors_are_one_picture_per_style(real_rom: Rom) -> None:
-    """C143: 0xC1's tileset has three door styles, drawn whole; the colours at the middle of the two
+    """0xC1's tileset has three door styles, drawn whole; the colours at the middle of the two
     0xC1 uses are those of the emulator's frames. The world map's tileset has no doors."""
     strip = tilesets.door_pictures(
         real_rom, tilesets.read_tileset(real_rom, 57), tilesets.MAP_TYPE_TOWN

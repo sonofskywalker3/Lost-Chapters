@@ -98,6 +98,10 @@ REPORT_SAVED = (
 )
 CLOSE_BUSY = "The work is not finished. Stop it and close?"
 NO_GAME = "FINAL FANTASY (Pixel Remaster) was not found on this PC. Choose its folder yourself."
+WHICH_COPY = (
+    "Choose above the one you play; only that one is changed. In Steam, right-click the game, Manage, Browse local "
+    "files opens the folder of the copy that Steam starts. In the Xbox app it is Manage, Files, Browse."
+)
 LANGUAGE_QUESTION = "Which language do you play the game in?"
 ROM_WHY = (
     "The mod's text comes from your ROM, so choose one that holds the language you play in. The USA release holds "
@@ -136,6 +140,26 @@ def either(items: Iterable[str]) -> str:
 
 def wrong_game(pack: Pack, game: Game) -> str:
     return f"{pack.title} is for {pack.game.title}; this is {game.title}. {NOTHING_CHANGED}"
+
+
+def several(count: int) -> str:
+    """More than one copy of the game was found, and none is chosen for the player."""
+    return f"{count} copies of the game were found on this PC. {WHICH_COPY}"
+
+
+def target(game: GameFolder, count: int) -> str:
+    """The copy that is about to be changed. ``count``: how many copies are known."""
+    version = f"version {game.build}" if game.build else game.version
+    text = f"{game.copy}, {version}. Folder: {game.root}"
+    if count > 1:
+        text += (
+            f"\nThis is one of {count} copies on this PC. The others are not changed."
+        )
+    return text
+
+
+def changed_folder(game: GameFolder) -> str:
+    return f"The game's folder: {game.root}"
 
 
 def unknown_store(game: GameFolder) -> str:

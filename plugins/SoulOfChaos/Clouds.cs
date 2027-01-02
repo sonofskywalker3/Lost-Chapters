@@ -19,7 +19,9 @@ namespace SoulOfChaos;
 /// over the far layer (the cloud sea, soc_sky) and under the floor, fixed to the screen. The motion is
 /// CloudSky's; this makes the six sprites from the build's pictures (cut from the player's ROM extract) and
 /// puts them each frame relative to the far sky. The sorting is the far layer's renderer, with one render
-/// queue per slot (slot 0 in front) under the game's colour filter; the layers' sorting is logged at map setup.
+/// queue per slot (slot 0 in front) under the game's colour filter; the layers' sorting is logged as they are made.
+/// They are made at map setup, or, when the field's camera or the far sky is not up yet (a save loaded onto the
+/// floor), on the first frame that has both.
 /// </summary>
 internal static class Clouds
 {
@@ -36,6 +38,7 @@ internal static class Clouds
     private static Vector3? centre; // the far sky
     private static readonly Dictionary<int, Material> materials = new(); // by render queue, kept from map to map
     private static int currentMap = -1;
+    private static bool waiting; // the map has clouds and they are not made yet
     private static float carried;
     private static System.Random random = new();
 
@@ -82,6 +85,7 @@ internal static class Clouds
         objects.Clear();
         sky = null;
         centre = null;
+        waiting = false;
     }
 
     /// <summary>
@@ -142,59 +146,78 @@ internal static class Clouds
         {
             Clear();
             currentMap = UserDataManager.Instance()?.CurrentMapId ?? -1;
-            if (!pictures.TryGetValue(currentMap, out List<string>? pics) || View() is not var (cam, w, h))
+            waiting = pictures.ContainsKey(currentMap);
+            if (waiting && !Make())
             {
-                return;
+                Plugin.Log.LogInfo($"clouds: map {currentMap}: made once the {(View() == null ? "camera" : "far sky")} is up");
             }
-            Renderer? far = null;
-            foreach (MapMultipleScroll layer in UnityEngine.Object.FindObjectsOfType<MapMultipleScroll>())
-            {
-                centre ??= layer.transform.position;
-                foreach (Renderer r in layer.gameObject.GetComponentsInChildren<Renderer>(true))
-                {
-                    far ??= r;
-                    Plugin.Log.LogInfo($"clouds: far layer {layer.gameObject.name} renderer {r.gameObject.name} layer {r.sortingLayerName} order {r.sortingOrder} queue {r.sharedMaterial?.renderQueue} z {r.transform.position.z}");
-                }
-            }
-            foreach (BaseMapRenderer r in UnityEngine.Object.FindObjectsOfType<BaseMapRenderer>())
-            {
-                Renderer? rr = r.gameObject.GetComponent<Renderer>();
-                if (rr != null)
-                {
-                    Plugin.Log.LogInfo($"clouds: tile layer {r.gameObject.name} layer {rr.sortingLayerName} order {rr.sortingOrder} queue {rr.sharedMaterial?.renderQueue} z {rr.transform.position.z}");
-                }
-            }
-            random = new System.Random(Environment.TickCount);
-            sky = new CloudSky(speeds, Mathf.RoundToInt(w), Mathf.RoundToInt(h), n => random.Next(n));
-            carried = 0f;
-            for (int i = 0; i < CloudSky.Slots; i++)
-            {
-                Sprite? s = Load(pics[slotPicture[i]]);
-                if (s == null)
-                {
-                    Plugin.Log.LogWarning($"clouds: map {currentMap}: no picture {pics[slotPicture[i]]}");
-                    Clear();
-                    return;
-                }
-                var o = new GameObject($"SocCloud{i}");
-                SpriteRenderer sr = o.AddComponent<SpriteRenderer>();
-                sr.sprite = s;
-                sr.sharedMaterial = UnderFilter(sr.sharedMaterial, CloudSky.Rank(i));
-                if (far != null)
-                {
-                    o.layer = far.gameObject.layer;
-                    sr.sortingLayerID = far.sortingLayerID;
-                    sr.sortingOrder = far.sortingOrder;
-                }
-                objects.Add(o);
-            }
-            Place(cam, w, h);
-            Plugin.Log.LogInfo($"clouds: map {currentMap}: 6 clouds, view {w:0}x{h:0}");
         }
         catch (Exception ex)
         {
+            Clear(); // no second try: it would fail, and log, on every frame
             Plugin.Log.LogError($"clouds: {ex}");
         }
+    }
+
+    /// <summary>The six sprites, once the field's camera and the far sky are there; false while they are not.</summary>
+    private static bool Make()
+    {
+        if (View() is not var (cam, w, h))
+        {
+            return false;
+        }
+        MapMultipleScroll[] layers = UnityEngine.Object.FindObjectsOfType<MapMultipleScroll>();
+        if (layers.Length == 0)
+        {
+            return false;
+        }
+        waiting = false;
+        List<string> pics = pictures[currentMap];
+        Renderer? far = null;
+        foreach (MapMultipleScroll layer in layers)
+        {
+            centre ??= layer.transform.position;
+            foreach (Renderer r in layer.gameObject.GetComponentsInChildren<Renderer>(true))
+            {
+                far ??= r;
+                Plugin.Log.LogInfo($"clouds: far layer {layer.gameObject.name} renderer {r.gameObject.name} layer {r.sortingLayerName} order {r.sortingOrder} queue {r.sharedMaterial?.renderQueue} z {r.transform.position.z}");
+            }
+        }
+        foreach (BaseMapRenderer r in UnityEngine.Object.FindObjectsOfType<BaseMapRenderer>())
+        {
+            Renderer? rr = r.gameObject.GetComponent<Renderer>();
+            if (rr != null)
+            {
+                Plugin.Log.LogInfo($"clouds: tile layer {r.gameObject.name} layer {rr.sortingLayerName} order {rr.sortingOrder} queue {rr.sharedMaterial?.renderQueue} z {rr.transform.position.z}");
+            }
+        }
+        random = new System.Random(Environment.TickCount);
+        sky = new CloudSky(speeds, Mathf.RoundToInt(w), Mathf.RoundToInt(h), n => random.Next(n));
+        carried = 0f;
+        for (int i = 0; i < CloudSky.Slots; i++)
+        {
+            Sprite? s = Load(pics[slotPicture[i]]);
+            if (s == null)
+            {
+                Plugin.Log.LogWarning($"clouds: map {currentMap}: no picture {pics[slotPicture[i]]}");
+                Clear();
+                return true;
+            }
+            var o = new GameObject($"SocCloud{i}");
+            SpriteRenderer sr = o.AddComponent<SpriteRenderer>();
+            sr.sprite = s;
+            sr.sharedMaterial = UnderFilter(sr.sharedMaterial, CloudSky.Rank(i));
+            if (far != null)
+            {
+                o.layer = far.gameObject.layer;
+                sr.sortingLayerID = far.sortingLayerID;
+                sr.sortingOrder = far.sortingOrder;
+            }
+            objects.Add(o);
+        }
+        Place(cam, w, h);
+        Plugin.Log.LogInfo($"clouds: map {currentMap}: 6 clouds, view {w:0}x{h:0}");
+        return true;
     }
 
     private static void Place(Camera cam, float w, float h)
@@ -215,16 +238,25 @@ internal static class Clouds
 
     private static void Tick()
     {
-        if (sky == null)
+        if (sky == null && !waiting)
         {
             return;
         }
         try
         {
-            if ((UserDataManager.Instance()?.CurrentMapId ?? -1) != currentMap)
+            // while a file is loaded the map's number may be the new one and the sky still the old floor's
+            if (!Loading.Now && (UserDataManager.Instance()?.CurrentMapId ?? -1) != currentMap)
             {
                 Clear();
                 return;
+            }
+            if (waiting && (Loading.Now || !Make()))
+            {
+                return;
+            }
+            if (sky == null)
+            {
+                return; // a picture was missing
             }
             carried += Time.deltaTime;
             while (carried >= FrameSeconds)
@@ -239,6 +271,7 @@ internal static class Clouds
         }
         catch (Exception ex)
         {
+            Clear(); // no second try: it would fail, and log, on every frame
             Plugin.Log.LogError($"clouds: {ex}");
         }
     }

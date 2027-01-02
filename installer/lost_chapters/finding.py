@@ -27,11 +27,11 @@ def candidates() -> list[Path]:
     keys = {g.key for g in GAMES}
     specs = [s for s in games.SPECS if s.id in keys]
     libraries, stores = games.steam_libraries(), games.store_folders()
-    found = []
+    found: list[Path] = []
     for spec in specs:
-        found.append(games.find_install(spec, libraries)[0])
-        found.append(games.find_store_install(spec, stores))
-    return [p for p in found if p]
+        found += [path for path, _build in games.find_installs(spec, libraries)]
+        found += games.find_store_installs(spec, stores)
+    return found
 
 
 def find_games(copies: Path) -> list[GameFolder]:

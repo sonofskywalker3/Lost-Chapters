@@ -1,0 +1,64 @@
+class	hooks	acts on	what
+Achievements	PictureBookClient.GetPictureBooks	no battle	the bestiary's list, read for the achievements and in the menu
+Achievements	AchievementManager.UpdatePictureBook	no battle	the achievements for kinds of monsters met
+Backgrounds	InstantiateManager.LoadBackground|(int)	every battle	the battle stands on the picture the build gives it
+Backgrounds	ArBattleTopController.InstantiateBackGround|(int)	every battle	the same
+Backgrounds	BattleBackgroundController.CreateInstance|UpdateBackground|StartAnimation	every battle	the same
+Battles	EncounterLot.Shuffle	no battle	whether a step on the field starts one
+Battles	EncounterLot.CheckEncount	no battle	whether a step on the field starts one
+Beavers	MessageManager.GetMessage	every battle	every text a battle shows passes here and stays as it is: it changes the sage's two lines alone
+Bestiary	PictureBookUtility.GetDefeatCounts	every battle	a won battle counts a copy's fallen as the base monster's
+BestiaryBackgrounds	ExtraLibraryInfo._LoadBackgroundAsset_d__38.MoveNext	no battle	the bestiary's page and the set-up screen before its battle
+BestiaryBackgrounds	MenuExtraLibraryInfo._LoadBackgroundAsset_d__37.MoveNext	no battle	the bestiary's page
+Casts	FunctionUtility.GetItemFunction	item 20019, item 20020, item 20021, item 20022, item 20023, item 20024, item 20025, item 20026, item 20027, item 20028, item 20029, item 20030	each casts its spell
+Choices	Last.UI.KeyInput.MessageSelectContentController|Last.UI.Touch.MessageSelectContentController.SetContentData	no battle	an event's choice window
+Choices	Last.Message.MessageSelectWindowManager.Play	no battle	an event's choice window
+Curtain	FadeManager.Update	every battle	the floor is not seen between a lost battle and the entrance
+Deals	Integrator.ChangeScript	no battle	the script a person on the field runs
+DosBattle	CalcControllerProvider.GetMagicStatus	ability 20494	its damage is always 1
+Falls	EffectReactionEntityMovePosition.EndReactionTransform	ability 20498	its target's shadow is back when the walk is cut short
+Falls	EffectReactionEntityMovePosition.UpdateReactionTransform	ability 20498	its target lies down and has no shadow while it is out of sight; FF1 PR's own walks are left alone
+FieldMenu	AbilityUtility.CanUseMenuAbility	no battle	the field's menu
+FieldMenu	OwnedItemClient.IsUseNonTargetFunction	no battle	the field's menu
+FieldMenu	OwnedItemClient.IsUseFunction	no battle	the field's menu
+Fields	EffectReactionMultiplicationColor|EffectReactionAddColor.UpdateReaction	ability 20492, ability 20493, ability 20501	the colour of the field behind them; FF1 PR's own such effects are left alone
+Gear	PlayerCharacterParameter.ConfirmedMaxHp	armour 20247	max HP a quarter more
+Gear	PlayerCharacterParameter.ConfirmedMaxMpCount	armour 20245	the charges a tenth more
+Gear	PlayerCharacterParameter.ConfirmedAttack	weapon 20132	its power follows the wearer's HP
+Gear	native: PlayerCharacterParameter.NativeMethodInfoPtr__ctor_Public_Void_PlayerCharacterParameter_OwnedCharacterData_	armour 20245, armour 20247	the copy a battle works on keeps both gains
+GearAttacks	CalcControllerProvider.GetFightStatus	weapon 20106, weapon 20149, armour 20209, armour 20240	the drain, the sure critical, the fire blow and the cancelled hit
+GearAttacks	BattleBasicFunction.CreateDamageView	weapon 20106	what the drain gives is shown as healing
+GearAttacks	PlayerCharacterParameter.ConfirmedCriticalRate	weapon 20149	every hit that lands is critical
+GearAttacks	CalcControllerProvider.GetMagicStatus	weapon 20161, armour 20209	Holy half as strong again; no harm from fire
+GearAttacks	RegenerationConditionFunction.Update	armour 20267	heals its wearer, and no one at 0 HP
+Hands	BattleCursorUtility.SetTargetEnemy	every battle	the hand at an enemy: turned round at the Phantom Train, turned back at every other
+Hands	BattleCursorUtility.SetTargetPlayer|SetSelectedPlayer	every battle	the hand at a party member is turned back if the train turned it
+Hits	EffectAssetLoader.GetEffect	weapon 20107, ability 20492, ability 20493, ability 20498, ability 20501	the picture as the original draws it: a slash's colours, Acid Rain, Wormhole's walk
+Hits	EffectAssetLoader.IsCompleted	ability 20501	waits for the drops' effect too
+Hits	EffectAssetLoader.Load	ability 20501	loads the effect the drops are a part of beside its own
+Ids	PictureBookClient.GetPictureBooks	no battle	the bestiary's counts, as a save is read
+Items	OwnedItemClient.IsUseFunction	no battle	the field's menu
+Items	OwnedItemClient.UseFunction|(int, Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<int>)	no battle	the field's menu
+Items	PlayerCharacterParameter.ConfirmedMaxMpCount	every battle	the charges Soma Drops gave, in a battle's list too
+MessageBand	FadeMessageWindowController.EndWaitInit|NoneInit	every battle	takes the band away as its window goes; no message of a battle has a band
+MessageBand	FadeMessageManager.UpdateController	every battle	runs with the message window's scene, and does nothing while no band is up
+Packs	? finder	no battle	Magicite's look for the files of all mods, as the game starts
+Plugin	ResourceManager.(string)|CheckCompleteAsset|IsLoadAssetCompleted	every battle	the added monsters' pictures and scripts load
+Plugin	Magicite.ResourceCreator.FillOurFiles	no battle	the lists of the mod's files, as the game starts
+Plugin	Magicite.ResourceCreator.GenOurFiles	no battle	the lists of the mod's files, as the game starts
+Raising	MessageWindowClient.Play	no battle	the chapel's question alone
+Raising	Last.Interpreter.Instructions.SystemCall.Current.SelectRaise	no battle	the chapel's question
+ReportPlay	Integrator.ChangeScript	no battle	writes the event down for a report
+ReportPlay	BattleController.StateChange	every battle	writes the battle down for a report
+Trial	MessageManager.GetMessage	every battle	every text a battle shows passes here and stays as it is: it changes the dragon trial's lines alone
+Vehicles	UserDataManager.GetOwnedTransportationsClone	no battle	the vehicles on a floor
+Vehicles	UserDataManager.SetTransportationData	no battle	the vehicles on a floor
+Visits	MessageManager.GetMessage	every battle	every text a battle shows passes here and stays as it is: it changes a floor's title alone
+Visits	EncountTable.GetEncountData	every battle	a random battle on a floor has the party the depth's table gives
+Visits	Last.Interpreter.Instructions.External.Misc.Encount	every battle	a battle of the floor's begun by a script has such a party too
+WipeOut	FieldGameOverPopupManager|GameOverPopupManager.Open	no battle	a wipe-out while walking
+WipeOut	BattleEndJugment.Execute	every battle	a lost one leads to the dungeon's entrance
+WipeOut	BattleController.StateChange	every battle	the same
+WipeOut	MainGame.Update	every battle	the same, once back on the field
+WipeOut	EventActionScript|Integrator.RunScript|ChangeScript	every battle	a lost boss battle does not run what follows a won one
+WipeOut	Integrator.ReserveScript	every battle	the same

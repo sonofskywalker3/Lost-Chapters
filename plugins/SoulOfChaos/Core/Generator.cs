@@ -16,7 +16,8 @@ public sealed record DungeonPlan(
     IReadOnlyDictionary<int, int> BossFloors,
     IReadOnlyList<PoolMap> Pool,
     int AlternateMap,
-    IReadOnlyList<int> Alternates
+    IReadOnlyList<int> Alternates,
+    IReadOnlyDictionary<int, (int First, int Second)>? OrderSwaps = null
 );
 
 /// <summary>
@@ -61,7 +62,12 @@ public static class Generator
     /// game's order.</summary>
     public static List<FloorRoll> Roll(DungeonPlan dungeon, Func<uint> random)
     {
-        var order = Shuffle((int)(random() & 0xFF) | 1, FloorShuffleModulus, dungeon.Pool.Count);
+        int orderSeed = OrderMend.OrderSeed(random());
+        var order = Shuffle(orderSeed, FloorShuffleModulus, dungeon.Pool.Count);
+        if (dungeon.OrderSwaps != null && dungeon.OrderSwaps.TryGetValue(orderSeed, out var swapped))
+        {
+            OrderMend.Swap(order, dungeon.BossFloors, swapped);
+        }
         var floors = new List<FloorRoll>();
         int used = 0;
         for (int index = 0; index < dungeon.Floors; index++)

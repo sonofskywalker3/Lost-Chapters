@@ -16,6 +16,7 @@ from typing import Any
 
 import soc_inputs
 import soc_languages as sl
+import soc_languages_words as words
 
 log = logging.getLogger("soc_languages_setup")
 
@@ -57,7 +58,10 @@ class Languages:
             raise LanguageError(f"lines with no source: {sorted(traced.missing)}")
         return {
             # the build's lines are English already, laid out as FF1 PR lays out English
-            lang: lines if lang == ENGLISH else self._in(lang, lines, traced, source)
+            lang: words.true_here(
+                lines if lang == ENGLISH else self._in(lang, lines, traced, source),
+                lang,
+            )
             for lang in self.held
         }
 

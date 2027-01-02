@@ -7,6 +7,8 @@
 - Lines a language's ROM lacks (``ROM_GAPS``): the European ROM's Italian table points dialogue
   0x334 (a trickster's) at its empty string, so the Italian
   original shows an empty box; the mod fixes that bug with the Spanish line's sense.
+- What an MP item says it does (``TRUE_HERE``): FF1 PR has spell charges, so three of
+  the ROM's descriptions are not true in it. They follow FF1 PR's own lines for the Ethers.
 """
 
 from __future__ import annotations
@@ -68,7 +70,7 @@ def english(value: str, lang: str) -> str | None:
 
 
 FLOOR_REASON = "floor banner past B5: FF1 PR's own floor names continued"
-SAFE_REASON = "the mark of a map where Save and tents work: the mod's own (A48)"
+SAFE_REASON = "the mark of a map where Save and tents work: the mod's own"
 GAP_REASON = "the ROM lacks this line (the original's empty box): fixed"
 
 
@@ -83,3 +85,39 @@ def reason(value: str) -> str:
 ROM_GAPS = {
     ("it", "dialogue", 0x334): "Vi ho dato una spintarella, vero?",
 }
+
+TRUE_HERE_REASON = (
+    "what the item does with FF1 PR's spell charges, where the ROM's line is not true"
+)
+# key -> language -> the line that takes the place of the ROM's
+TRUE_HERE = {
+    "MSG_SOC_ITEM_INF_05": {  # Turbo Ether: the ROM's 150 MP, three times the Ether's
+        "en": "Restores 3 MP at every magic level.",
+        "de": "Heilt pro Magiestufe 3 MP.",
+        "fr": "Rend 3 PM par niveau de magie.",
+        "it": "Ripristina 3 PM a ogni livello di magia.",
+        "es": "Devuelve 3 PM por cada nivel de magia.",
+        "ja": "ＭＰを魔法ＬＶごとに３回復する",
+    },
+    "MSG_SOC_ITEM_INF_32": {  # Faerie Tonic: every charge is back, no maximum is raised
+        "en": "Brings all MP back.",
+        "de": "Heilt alle MP.",
+        "fr": "Rétablit tous les PM.",
+        "it": "Riporta tutti i PM al massimo.",
+        "es": "Restablece los PM al tope.",
+        "ja": "ＭＰがすべてもどる",
+    },
+    "MSG_SOC_ITEM_INF_38": {  # Soma Drop: one charge more at every level, for good
+        "en": "Raises max MP by 1 at every magic level.",
+        "de": "Steigert die max. MP jeder Magiestufe um 1.",
+        "fr": "Augmente de 1 les PM max. par niveau de magie.",
+        "it": "Aumenta di 1 i PM massimi a ogni livello di magia.",
+        "es": "Aumenta en 1 los PM máximos de cada nivel de magia.",
+        "ja": "最大ＭＰを魔法ＬＶごとに１上げる",
+    },
+}
+
+
+def true_here(lines: dict[str, str], lang: str) -> dict[str, str]:
+    """``lines`` with those the ROM words otherwise than FF1 PR works."""
+    return {k: TRUE_HERE[k][lang] if k in TRUE_HERE else v for k, v in lines.items()}

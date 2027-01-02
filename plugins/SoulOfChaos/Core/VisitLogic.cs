@@ -36,7 +36,8 @@ public sealed record DungeonData(
     IReadOnlyList<PoolEntry>? AlternateEntries = null,
     IReadOnlyList<EventChest>? EventChests = null,
     IReadOnlyList<int>? BossChests = null,
-    int VisitedFlag = 0
+    int VisitedFlag = 0,
+    IReadOnlyDictionary<int, (int First, int Second)>? OrderSwaps = null
 )
 {
     /// <summary>Every map a visit can land on: the pool (in the order the generator shuffles it) and
@@ -67,7 +68,8 @@ public static class VisitLogic
     public static List<FloorRoll> Floors(DungeonData d, uint seed)
     {
         uint state = seed;
-        return Generator.Roll(PlanOf(d), () => Generator.Next(ref state));
+        DungeonPlan plan = PlanOf(d) with { OrderSwaps = OrderMend.For(d, seed) };
+        return Generator.Roll(plan, () => Generator.Next(ref state));
     }
 
     /// <summary>The first floor from <paramref name="index"/> on whose map is built (a floor that rolled an

@@ -135,8 +135,14 @@ class Window(RomStep):
         def show(ending: Ending) -> None:
             for game in found:
                 self.add_game(game)
-            if self.games:
-                self.pick(self.games[0])
+            if given or len(self.games) == 1:
+                if self.games:
+                    self.pick(self.games[0])
+                    return
+            elif self.games:  # which one is played, only the player knows
+                self.bar["value"] = 0
+                self.status.set("")
+                self.note_game(words.several(len(self.games)), BAD)
                 return
             self.bar["value"] = 0
             self.status.set("")
@@ -220,18 +226,19 @@ class Window(RomStep):
 
     def _show_game(self) -> None:
         game = self.session.game
-        if game is not None and game.copy == STEAM:
+        if game is None:
+            self.accept_box.pack_forget()
+            return
+        target = words.target(game, len(self.games))
+        if game.copy == STEAM:
             self.accept_box.pack(anchor="w")
-            self.note_game(words.STEAM_WARNING, BAD)
+            self.note_game(f"{target}\n{words.STEAM_WARNING}", BAD)
             return
         self.accept_box.pack_forget()
-        if game is None:
-            return
         if game.build is None:
-            self.note_game(words.unknown_store(game), BAD)
+            self.note_game(f"{target}\n{words.unknown_store(game)}", BAD)
         else:
-            text = f"{game.copy}, version {game.version}. This version is supported."
-            self.note_game(text, GOOD)
+            self.note_game(f"{target}\nThis version is supported.", GOOD)
 
     def _show_packs(self) -> None:
         here = self.installed()
@@ -282,6 +289,7 @@ class Window(RomStep):
                 kept += done.kept
             if game.copy == STEAM:
                 texts.append(words.STEAM_AFTER)
+            texts.append(words.changed_folder(game))
             return operations.Outcome("\n\n".join(texts), kept)
 
         self.start("install", work)
@@ -314,7 +322,8 @@ class Window(RomStep):
         if game is None:
             return
         question = (
-            f"Remove {pack.title} from {game.game.title}?\n\n{words.RESCUE_STAYS}"
+            f"Remove {pack.title} from {game.game.title}?\n\n"
+            f"{words.changed_folder(game)}\n\n{words.RESCUE_STAYS}"
         )
         if messagebox.askokcancel(PROGRAM, question, parent=self.root):
             self.start("remove", lambda run: removing.remove(game, pack, run))

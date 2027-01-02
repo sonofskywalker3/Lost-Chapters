@@ -348,7 +348,7 @@ internal static class Vehicles
         }
     }
 
-    /// <summary>A save made before S4 on a small world: the player's own vehicles and release flags put back (the
+    /// <summary>A save made on a small world by a build before 2026-12-01: the player's own vehicles and release flags put back (the
     /// one place this plugin writes FF1 PR's own state: ModStorage.RepairBase).</summary>
     private static void RepairLegacy(DataStorage s, Vars vars, int map)
     {

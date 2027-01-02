@@ -76,7 +76,7 @@ DRAIN_FLAGS = {2: 722, 3: 723}  # Feyhome: HP to 1, MP to 0 (done by the plugin)
 # Vehicles.cs keeps a small world's own ship and airship in these three for the stay (soc_world): the
 # ship's map and cell, the airship's, then both directions (plugins/SoulOfChaos/Core/SmallWorldStay.cs;
 # 0 = no stay). FF1 PR's own vehicle list and release flags are never written for it.
-# Builds before S4 kept the player's own vehicles here instead; the plugin repairs such a save on load.
+# Builds before 2026-12-01 kept the player's own vehicles here instead; the plugin repairs such a save on load.
 VEHICLE_VARS = (7, 8, 3)
 
 # The mod's chest flags (TreasureFlag1), in the order chests are numbered: 300 first (the

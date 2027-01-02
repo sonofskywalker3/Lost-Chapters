@@ -25,6 +25,8 @@ class RemoveDialog(tk.Toplevel):
         frame.pack()
         text = f"Remove everything this program put into {game.game.title}?"
         ttk.Label(frame, text=text, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        place = ttk.Label(frame, text=words.changed_folder(game), wraplength=wrap)
+        place.pack(anchor="w", pady=(4, 0))
         rescue = (RESCUE, "Also remove Save Rescue", self.rescue, words.RESCUE_WHY)
         saves = (
             MOD_SAVES_PART,

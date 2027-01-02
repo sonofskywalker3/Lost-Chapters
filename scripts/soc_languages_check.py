@@ -41,6 +41,7 @@ import soc_languages_original as original
 import soc_languages_places as places
 import soc_languages_wires as wires
 import soc_languages_words as words
+import soc_speakers
 from soc_inputs import rom_languages
 from soc_languages_events import Original
 from soc_modwriter import TEXT_LANGUAGES, mod_files
@@ -50,6 +51,9 @@ log = logging.getLogger("soc_languages_check")
 TEXT_FILE = re.compile(r"^system_([a-z]+)\.txt$")
 PRINTF = re.compile(r"%\d*[ds]")
 EXIT_OK, EXIT_FAILED = 0, 1
+
+
+NO_PLATE = "its speaker's name is not on the plate, or its words are not as a plate leaves them"
 
 
 @dataclass
@@ -92,6 +96,32 @@ def read_text(path: Path) -> dict[str, str]:
             key, value = line.split("\t", 1)
             out[key] = value
     return out
+
+
+def told_lines(
+    folder: Path,
+    lang: str,
+    said_in: str,
+    spoken: frozenset[str] | None = None,
+) -> tuple[dict[str, str], list[str]]:
+    """A language's lines as the ROM writes them, each with its speaker's name (FF1 PR's plate, ``story_cha``) put
+    back at its head (``spoken``: the lines that have one; None: by the lines themselves); and the keys
+    whose name is not where the game looks for it, or whose words are not as a plate leaves them."""
+    path = folder / f"system_{lang}.txt"
+    words = read_text(path) if path.exists() else {}
+    path = folder / f"{soc_speakers.STEM}_{lang}.txt"
+    names = read_text(path) if path.exists() else {}
+    lines = {
+        k: soc_speakers.joined(names.get(k, ""), v, said_in) for k, v in words.items()
+    }
+    if spoken is None:
+        spoken = soc_speakers.named(lines, said_in)
+    left, want = soc_speakers.apart(lines, spoken, said_in)
+    return lines, sorted(
+        k
+        for k in want.keys() | names.keys()
+        if want.get(k) != names.get(k) or left.get(k) != words.get(k)
+    )
 
 
 def rom_source(
@@ -160,6 +190,12 @@ def compare_language(
             report.missing.append(key)
             continue
         got = built[key]
+        if key in words.TRUE_HERE:
+            if got != (want := words.TRUE_HERE[key][lang]):
+                report.different.append((key, got, want))
+            else:
+                report.wording.append((key, words.TRUE_HERE_REASON))
+            continue
         line = first.get(key, got)
         source = rom_source(key, got, traced, rom, lang)
         if source is not None:
@@ -266,24 +302,28 @@ def compare(
         ]
     ]
     for folder in folders:
-        first = read_text(folder / f"system_{source}.txt")
+        first, bare = told_lines(folder, source, source)
+        spoken = soc_speakers.named(first, source)
+        reports[source].different += [(k, "", NO_PLATE) for k in bare]
         want = keys.expected(mod, gba_dir, roms[source], pr[source])
         traced = traced_by_key(first, want, roms[source], pr[source], source)
         reports[source].different += stands_wrong(first, want, traced, source)
         reports[source].different += [
             (f"{path.name} {key}", "", "a key the file has twice")
-            for path in sorted(folder.glob("system_*.txt"))
+            for path in sorted(folder.glob("*.txt"))
             for key in keys.repeated(path)
         ]
         untold = [
             (f"system_{lang}.txt", "", f"not the {source} text")
             for lang in TEXT_LANGUAGES
-            if lang not in langs and read_text(folder / f"system_{lang}.txt") != first
+            if lang not in langs
+            and told_lines(folder, lang, source, spoken) != (first, [])
         ]
         reports[source].different += untold
         for lang in langs:
-            path = folder / f"system_{lang}.txt"
-            built = read_text(path) if path.exists() else {}
+            built, bare = told_lines(folder, lang, lang, spoken)
+            if lang != source:
+                reports[lang].different += [(k, "", NO_PLATE) for k in bare]
             reports[lang].different += [
                 (key, built[key], "a line the first language's file has not")
                 for key in sorted(built.keys() - first.keys())

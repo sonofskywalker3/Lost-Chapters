@@ -142,10 +142,18 @@ def find_install(
     spec: GameSpec, libraries: list[Path]
 ) -> tuple[Path | None, str | None]:
     """The game's folder and Steam build id, or ``(None, None)`` when not installed."""
+    return next(iter(find_installs(spec, libraries)), (None, None))
+
+
+def find_installs(
+    spec: GameSpec, libraries: list[Path]
+) -> list[tuple[Path, str | None]]:
+    """Every copy of the game in Steam's libraries, with its build id."""
     override = os.environ.get(ENV_OVERRIDE_TEMPLATE.format(id=spec.id.upper()))
     if override:
         path = Path(override)
-        return (path if path.is_dir() else None), None
+        return [(path, None)] if path.is_dir() else []
+    found: list[tuple[Path, str | None]] = []
     for lib in libraries:
         acf = lib / "steamapps" / f"appmanifest_{spec.appid}.acf"
         if not acf.is_file():
@@ -154,8 +162,8 @@ def find_install(
         installdir = _acf_field(text, "installdir") or spec.default_installdir
         path = lib / "steamapps" / "common" / installdir
         if path.is_dir():
-            return path, _acf_field(text, "buildid")
-    return None, None
+            found.append((path, _acf_field(text, "buildid")))
+    return found
 
 
 def local_drives() -> list[Path]:
@@ -190,11 +198,13 @@ def store_folders(drives: list[Path] | None = None) -> list[Path]:
 
 def find_store_install(spec: GameSpec, folders: list[Path]) -> Path | None:
     """The game's folder in a Microsoft Store copy: the one with its ``*_Data``."""
-    for folder in folders:
-        path = folder / spec.title / STORE_CONTENT
-        if (path / f"{spec.title}_Data").is_dir():
-            return path
-    return None
+    return next(iter(find_store_installs(spec, folders)), None)
+
+
+def find_store_installs(spec: GameSpec, folders: list[Path]) -> list[Path]:
+    """Every Microsoft Store copy of the game."""
+    paths = (folder / spec.title / STORE_CONTENT for folder in folders)
+    return [p for p in paths if (p / f"{spec.title}_Data").is_dir()]
 
 
 def status(

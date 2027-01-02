@@ -77,6 +77,7 @@ CHECKS: dict[str, tuple[str, ...]] = {
         "soc_monsters_cmp.py",
         *(MOD, "--gba", GBA, "--export", EXPORT),
     ),
+    "hands at the monsters": ("soc_hand_cmp.py", MOD, "--gba", GBA, "--export", EXPORT),
     "fights": (
         "soc_fights_cmp.py",
         *(MOD, "--gba", GBA, "--rom", ROM, "--export", EXPORT),
@@ -96,6 +97,20 @@ CHECKS: dict[str, tuple[str, ...]] = {
     "packages": ("soc_package_cmp.py", *(MOD, "--export", EXPORT)),
 }
 
+# held to the records of what was seen in the game, which are beside the workbench's main copy only
+RECORDED = {"used in a battle": ("soc_used_cmp.py", MOD, "--export", EXPORT)}
+
+
+def without_records() -> str:
+    """Why the checks of ``RECORDED`` cannot run in this copy; empty when they can."""
+    try:
+        import soc_records
+
+        found = soc_records.catalogues(soc_records.root())
+    except (ImportError, OSError) as e:
+        return str(e)
+    return "" if found else "no catalogue of differences beside this copy"
+
 
 def command(check: tuple[str, ...], values: dict[str, Path]) -> list[str]:
     """The arguments of one check, its script's full path first."""
@@ -111,7 +126,7 @@ def extract_is_of(rom: Path, gba: Path) -> bool:
 
 def run(name: str, values: dict[str, Path]) -> tuple[int, str]:
     done = subprocess.run(
-        [sys.executable, "-X", "utf8", *command(CHECKS[name], values)],
+        [sys.executable, "-X", "utf8", *command((CHECKS | RECORDED)[name], values)],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -133,14 +148,19 @@ def main(argv: list[str] | None = None) -> int:
     if not extract_is_of(a.rom, a.gba):
         LOG.error("%s is not the extract of %s", a.gba, a.rom.name)
         return UNUSABLE
+    names = [*CHECKS]
+    if why := without_records():
+        LOG.info("skipped, no records here (%s): %s", why, ", ".join(RECORDED))
+    else:
+        names += RECORDED
     failed = []
     with tempfile.TemporaryDirectory() as scratch:
         logs = a.logs or Path(scratch)
         logs.mkdir(parents=True, exist_ok=True)
         values = {"mod": a.mod, "rom": a.rom, "gba": a.gba, "export": a.export}
         with concurrent.futures.ThreadPoolExecutor() as pool:
-            results = pool.map(lambda name: run(name, values), CHECKS)
-            for name, (code, said) in zip(CHECKS, results, strict=True):
+            results = pool.map(lambda name: run(name, values), names)
+            for name, (code, said) in zip(names, results, strict=True):
                 (logs / f"{name}.txt").write_text(said, encoding="utf-8")
                 LOG.info(
                     "%-18s %s", name, "passed" if code == OK else f"FAILED ({code})"
@@ -148,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
                 if code != OK:
                     failed.append(name)
                     LOG.error("%s", "\n".join(said.splitlines()[-LAST_LINES:]))
-    LOG.info("%d of %d checks passed", len(CHECKS) - len(failed), len(CHECKS))
+    LOG.info("%d of %d checks passed", len(names) - len(failed), len(names))
     return FAILED if failed else OK
 
 

@@ -22,7 +22,7 @@ public class RulesTests
     [InlineData(new[] { 0, 0, 0 }, "Ask:\\nRed: 2\\nGreen: 3\\nBlue: 1")] // none left: his first line, filled
     public void BahamutsLeftLineNeverShowsAPlaceholder(int[] left, string expected)
     {
-        // C101: the line once showed raw "%s: %d" (no quota rolled); whatever is left, every slot is filled
+        // the line once showed raw "%s: %d" (no quota rolled); whatever is left, every slot is filled
         var quota = new[] { ("Red", 2), ("Green", 3), ("Blue", 1) };
         string got = TrialText.LeftLine(
             "L3:\\n%s: %d\\n%s: %d\\n%s: %d", "L2:\\n%s: %d\\n%s: %d", "L1:\\n%s: %d",

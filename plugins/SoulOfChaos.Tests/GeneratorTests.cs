@@ -41,4 +41,43 @@ public class GeneratorTests
         var floors = Generator.Roll(dungeon, () => numbers.Dequeue());
         Assert.Equal(211, floors[0].Map);
     }
+
+    // six floors, a boss on B3; the order drawn with 3 changes the maps of B2 and B5
+    private static DungeonData Mended() => new(
+        0,
+        "Cove",
+        900,
+        6,
+        new Dictionary<int, int> { [3] = 915 },
+        Enumerable.Range(0, 5).Select(i => new PoolEntry(100 + i, new[] { 1 }, 0, new int[0], new int[0])).ToList(),
+        new List<IReadOnlyList<int[]?>>(),
+        new int[0],
+        OrderSwaps: new Dictionary<int, (int First, int Second)> { [3] = (2, 5) }
+    );
+
+    [Fact]
+    public void AMendedOrderChangesTwoFloorsOnlyInAVisitBegunWithTheMend()
+    {
+        var d = Mended();
+        uint old = Enumerable.Range(0, 256).Select(i => 0x1234_5600u + (uint)i).First(s =>
+        {
+            uint state = s;
+            return OrderMend.OrderSeed(Generator.Next(ref state)) == 3;
+        });
+        var before = VisitLogic.Floors(d, old).Select(f => f.Map).ToList();
+        Assert.Equal(before, VisitLogic.Floors(d with { OrderSwaps = null }, old).Select(f => f.Map));
+
+        uint mended = OrderMend.NewVisit(d, old);
+        var after = VisitLogic.Floors(d, mended).Select(f => f.Map).ToList();
+        Assert.Equal(new[] { before[0], before[4], 915, before[3], before[1], before[5] }, after);
+        Assert.Equal(mended, OrderMend.NewVisit(d, mended));
+    }
+
+    [Fact]
+    public void AVisitInAnyOtherOrderKeepsItsSeed()
+    {
+        var d = Mended();
+        int kept = Enumerable.Range(0, 256).Count(i => OrderMend.NewVisit(d, 0x1234_5600u + (uint)i) == 0x1234_5600u + (uint)i);
+        Assert.Equal(254, kept); // two of 256 low bytes give each order
+    }
 }

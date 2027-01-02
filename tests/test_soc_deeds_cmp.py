@@ -383,6 +383,19 @@ def _hide_at_once(scene: list[dict[str, Any]]) -> None:
     ] = "Hide"
 
 
+def _look_down(scene: list[dict[str, Any]]) -> None:
+    """After its hop the walker turns the wrong way."""
+    look = next(m for m in scene if m["mnemonic"] == "LookAt")
+    look["operands"]["iValues"][0] = 2
+
+
+def _hop_turned(scene: list[dict[str, Any]]) -> None:
+    """The whole hop, its pictures too, the wrong way."""
+    _look_down(scene)
+    for m in [m for m in scene if m["mnemonic"] == "Move"][:2]:
+        m["operands"]["sValues"] = ["Default"]
+
+
 def _light_elsewhere(scene: list[dict[str, Any]]) -> None:
     lit = next(m for m in scene if m["operands"]["iValues"][:2] == [11, 6])
     lit["operands"]["iValues"][0] = 12
@@ -401,7 +414,9 @@ def _statue_gone_in_a_tremor(scene: list[dict[str, Any]]) -> None:
         (None, None),
         (_hide_at_once, "is statue Hide, not statue 4"),
         (_drop("Hide", 1), "is light None, not light 20"),
-        (_drop("Move"), "is shake 2 False, not shake 2 True"),
+        (_drop("Move"), "is shake 2 None, not shake 2 right"),
+        (_look_down, "is shake 2 None, not shake 2 right"),
+        (_hop_turned, "is shake 2 down, not shake 2 right"),
         (_drop("FadeOut"), "is from white 8, not to white 8"),
         (_drop("Wait", 2), "not still 60"),
         (_light_elsewhere, "is light elsewhere, not light 20"),
@@ -413,7 +428,7 @@ def _statue_gone_in_a_tremor(scene: list[dict[str, Any]]) -> None:
 def test_a_fiends_scene_is_held_to_its_event_step_by_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: Any, said: str | None
 ) -> None:
-    """A61, C235: where it plays and comes back to, and everything that is seen on the way."""
+    """Where it plays and comes back to, and everything that is seen on the way."""
     cmp = soc_deeds_fiends
     room, commands = cmp.soc_fiends.ROOMS[0], _fiends_event()
     monkeypatch.setattr(cmp, "fiend_scenes", lambda _: {"78": commands})
@@ -476,7 +491,8 @@ def test_a_fiends_scene_is_held_to_its_event_step_by_step(
         paths={"sc_soc_fiend_78": entrance / "sc_soc_fiend_78.json"},
     )
     rom = SimpleNamespace(
-        rom=None, maps={0x78: {"npcs": [{"x": 8, "y": 13}, {"x": 11, "y": 6}]}}
+        rom=None,
+        maps={0x78: {"npcs": [{"x": 8, "y": 13, "facing": 2}, {"x": 11, "y": 6}]}},
     )
     if callable(change):
         change(scene["Mnemonics"])

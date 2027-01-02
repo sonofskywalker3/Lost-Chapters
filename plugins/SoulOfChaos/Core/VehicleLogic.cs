@@ -11,7 +11,7 @@ public readonly record struct VehicleEntry(int MapId, int X, int Y, int LayerZ, 
 /// <summary>
 /// Vehicle entries packed into ScenarioVariables (game-free part of Vehicles.cs). Two formats share the
 /// three variables (scripts/soc_flags.py VEHICLE_VARS): a small-world stay (<see cref="SmallWorldStay"/>,
-/// marked by <see cref="StayBit"/>), and the LEGACY format of builds before S4 (2026-12-01), which kept
+/// marked by <see cref="StayBit"/>), and the LEGACY format of builds before 2026-12-01, which kept
 /// the player's own ship and airship aside there while it lent FF1 PR's real entries and release flags
 /// to the small world (<see cref="Pack"/>, <see cref="Unpack"/>, marked by the kept bit): read only to
 /// repair a save made then.
@@ -54,7 +54,7 @@ public static class VehicleLogic
     /// <summary>The party is riding the ship or the airship.</summary>
     public static bool Rides(int transportationId) => transportationId == ShipId || transportationId == AirshipId;
 
-    /// <summary>The legacy format: a build before S4 kept the player's own vehicles in the variables.</summary>
+    /// <summary>The legacy format: a build before 2026-12-01 kept the player's own vehicles in the variables.</summary>
     public static bool IsKept(int shipVar) => (shipVar & (1 << KeptBit)) != 0;
 
     /// <summary>The variables holding the ship and airship entries (ship, airship, directions and owned

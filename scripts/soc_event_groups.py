@@ -94,7 +94,7 @@ PR_GROUPS: dict[str, frozenset[str]] = {
 FLOW = frozenset(
     {"end", "jump", "call", "show_dialog", "close_dialog", "set_repeat", "repeat"}
 )
-# pacing and animation: compared, but reported apart from content (C41's "timing, walks, poses")
+# pacing and animation: compared, but reported apart from content (timing, walks, poses)
 PACING = frozenset({"wait", "fade", "move", "leader", "pose", "sync"})
 # groups where FF1 PR does with one command what Dawn of Souls does with several (the party
 # leader's item pose: the raised hand for its stand-in sprite's frames): present or not
@@ -111,12 +111,12 @@ LEADER_OPS = frozenset(
 # events whose built script is FF1 PR's own flow, not a translation (the reason is printed)
 OWN_FLOWS: dict[int, str] = {
     0x138A: "FF1 PR's own chapel, a base-game event reused",
-    0x23D1: "FF1 PR's own airship scene, PR map 899 (A15)",
-    0x23D2: "FF1 PR's own airship scene, PR map 899 (A15)",
-    0x23D3: "FF1 PR's own airship scene, PR map 899 (A15)",
+    0x23D1: "FF1 PR's own airship scene, PR map 899",
+    0x23D2: "FF1 PR's own airship scene, PR map 899",
+    0x23D3: "FF1 PR's own airship scene, PR map 899",
     # one warp per arrival on Dawn of Souls, one Branch on the plugin's route flag here
     **dict.fromkeys(
-        (0x2493, 0x2494, 0x2495), "FF1 PR's warp tile, arrival by the route flag (C53)"
+        (0x2493, 0x2494, 0x2495), "FF1 PR's warp tile, arrival by the route flag"
     ),
 }
 # (event, kind) done by another part of the mod, not by a command in the event's script
@@ -126,7 +126,7 @@ SUBSTITUTED: dict[tuple[int, str], str] = {
         (
             e,
             "change_npc_sprite",
-        ): "the plugin shows the trickster twin (Reveals.cs, C33)"
+        ): "the plugin shows the trickster twin (Reveals.cs)"
         for e in (0x2353, 0x2354, 0x23FA, 0x23FB, 0x23FE, 0x23FF)
     },
     # the beavers' wrong answer reloads the floor: every beaver put back out (soc_beavers.reset)

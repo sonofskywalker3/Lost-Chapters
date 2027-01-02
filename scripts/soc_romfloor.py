@@ -1,7 +1,7 @@
 """Soul of Chaos floors drawn whole with Dawn of Souls' own tiles, from the player's ROM extract.
 
 The floors on tilesets FF1 Pixel Remaster has no art for
-(eight then; 0x90 since C164) are drawn with the original's tiles, cut at install time from the
+(eight at first, and 0x90) are drawn with the original's tiles, cut at install time from the
 player's ROM extract into the floor's own copy of its atlas (``soc_recolour.add_second_atlas``).
 Nothing of the ROM is shipped.
 

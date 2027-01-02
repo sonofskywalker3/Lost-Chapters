@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
@@ -16,8 +19,10 @@ import soc_fights_cmp
 import soc_flags
 import soc_floor_cmp
 import soc_gear_cmp
+import soc_hand_cmp
 import soc_lists_cmp
 import soc_locks_cmp
+import soc_monsters_cmp
 import soc_package_cmp
 import soc_pairs
 import soc_people_cmp
@@ -172,6 +177,17 @@ def built(tmp_path: Path) -> soc_startup.BuiltMap:
     return soc_startup.BuiltMap(folder, {}, {})
 
 
+@pytest.mark.parametrize(
+    ("solid", "there"), [(True, {("barred", (4, 5))}), (False, set())]
+)
+def test_only_a_solid_thing_bars_the_way(
+    built: soc_startup.BuiltMap, solid: bool, there: set[Any]
+) -> None:
+    thing = built.sets[soc_startup.FIRST_FILE][0]
+    thing.values.update(object_type=soc_startup.BLOCK, collision=solid)
+    assert set(built._stand(thing)) == there
+
+
 @pytest.mark.parametrize(("flag", "there"), [(0, {("person", (4, 5))}), (1, set())])
 def test_a_built_start_up_is_run(
     built: soc_startup.BuiltMap, flag: int, there: set[Any]
@@ -218,6 +234,33 @@ def test_the_rom_s_paces_lie_behind_its_rests() -> None:
     assert soc_people_cmp.pace_tables(Rom(data))[0] == steps
     with pytest.raises(ValueError, match="walking times"):
         soc_people_cmp.pace_tables(Rom(data * 2))
+
+
+@pytest.mark.parametrize(
+    ("walls", "told", "faults"),
+    [
+        ([0, 0, 1, 0], {}, 0),  # the built map's own wall stops them
+        ([0, 0, 0, 0], {"shut": [[2, 0]]}, 0),  # a world has none: the plugin does
+        ([0, 0, 0, 0], {}, 1),
+        ([0, 1, 1, 0], {}, 1),  # shut in
+    ],
+)
+def test_somebody_wanders_as_far_as_the_rom_lets_them(
+    walls: list[int], told: dict[str, Any], faults: int
+) -> None:
+    check = object.__new__(soc_people_cmp.Check)
+    check.tally, check.paces = Tally(), {"781": told}
+    built = _floor({UPPER: walls})
+    built.things.append(
+        soc_sweep_maps.Thing(
+            *("entity_default", 0, 7, "", soc_sweep_maps.PERSON, 0), UPPER, (0, 0)
+        )
+    )
+    room = ROOM | {"collision": [0, 0, 15, 0], "tiles": [99] * 4}
+    check.floors, check.walked = SimpleNamespace(maps={1: room}), {1: built}
+    one = soc_people_cmp.Built((0, 0), {"entity_id": 7}, None)
+    check._reach("here", 1, one, (0, 0, 3, 0))
+    assert len(check.tally.faults) == faults
 
 
 @pytest.mark.parametrize("sure", [True, False])
@@ -283,6 +326,55 @@ def test_a_weapon_slays_what_the_rom_s_does(column: str | None, value: int) -> N
     rom = {"strong_against": ["dragon"], "element": []}
     gear.blow("a sword", rom, row | ({column: str(value)} if column else {}))
     assert bool(gear.tally.faults) == (column is None)
+
+
+@pytest.mark.parametrize(
+    ("skill", "picture", "said"),
+    [
+        (93, "20004", None),
+        (93, "66", "sea, not ef_ff0_gazestone"),  # and its base's in the ROM is 70
+        (99, "32", None),
+        (99, "70", "ef_ff0_gazestone, not ef_ff0_firaga"),
+        (98, "20002", None),
+        (98, "58", "no attack's effect"),  # Banish itself hides who lives through it
+        (98, "20001", "['colours'], not ['walk', 'without']"),
+        (101, "49", "changes FF1 PR's own picture 49"),
+        (110, "70", "no line in LOOKS"),
+        (86, "70", None),  # FF1 PR's own skill with the ROM's accuracy
+        (86, "66", "66, not 70"),
+        (86, "87", "no attack's effect"),  # its name says it is an ailment's
+        (86, "85", "no attack's effect"),  # a condition has it
+    ],
+)
+def test_an_added_ability_has_the_picture_that_was_looked_at(
+    skill: int, picture: str, said: str | None
+) -> None:
+    monsters = object.__new__(soc_monsters_cmp.Monsters)
+    monsters.tally = Tally()
+    how = {"mode": 3, "script_offset": 1, "art_offset": 5, "palette_offset": 6}
+    new = {"id": skill, "added_by_extra_content": skill != 86}
+    new["animation"] = how | ({} if skill == 93 else {"script_offset": skill})
+    monsters.spells = {67: {"id": 67, "animation": how}, skill: new}
+    names = {
+        32: "ef_ff0_firaga",
+        49: "ef_ff0_scourge",
+        58: "ef_ff0_banish",
+        66: "sea",
+        85: "mist",
+    }
+    names |= {70: "ef_ff0_gazestone", 87: "ef_ff0_statpoison"}
+    names |= {20001: "ef_ff0_banish", 20002: "ef_ff0_banish", 20004: names[70]}
+    monsters.tables = {
+        "ability.csv": {n: {"battle_effect_asset_id": "70"} for n in (71, 90)},
+        "battle_effect_asset.csv": {n: {"asset_name": s} for n, s in names.items()},
+        "condition.csv": {5: {"battle_effect_asset_id": "85"}},
+    }
+    monsters.hits = {"20001": {"colours": 1}, "20002": {"walk": 1, "without": 1}}
+    monsters.hits["20004"] = dict.fromkeys(("colours", "field", "with"), 1)
+    monsters.hits["49"] = dict.fromkeys(("colours", "untinted", "with", "without"), 1)
+    monsters.picture("it", new, {"battle_effect_asset_id": picture})
+    faults = [what for _, what in monsters.tally.faults]
+    assert any(said in what for what in faults) if said else not faults
 
 
 class _Fang(_Groups):
@@ -358,6 +450,107 @@ def test_only_the_places_a_party_takes_count() -> None:
     assert len(alone) == 1
     moved = row | {first: "5", f"{first}_{soc_fights_cmp.PLACES[0]}": "9"}
     assert soc_fights_cmp.standing(moved) != alone
+
+
+@pytest.mark.parametrize(
+    ("monster", "tip", "right"),
+    [
+        (0x81, (18, 17), True),
+        (0x81, (0, 17), False),  # off the body, whatever a row beside it has
+        (0x81, (18, 40), False),  # not level with the body
+        (0x8F, (107, 63), True),  # the train, before its nose
+        (0x8F, (102, 63), False),  # on it
+        (0x8F, (-2, 57), False),
+        (146, (16, 19), True),  # where the game has it on the same drawing
+        (146, (18, 17), False),  # at the body, and not there
+    ],
+)
+def test_a_hand_away_from_the_body_is_a_fault(
+    monster: int, tip: tuple[int, int], right: bool
+) -> None:
+    body = Image.new("L", (48, 48))
+    body.paste(255, (20, 0, 48, 40))
+    body.putpixel((1, 18), 255)
+    hands = object.__new__(soc_hand_cmp.Hands)
+    hands.tally = Tally()
+    hands.at("it", {"id": monster}, tip, body, 0)
+    assert bool(hands.tally.faults) != right
+
+
+@pytest.mark.parametrize(
+    ("size", "drawn", "body", "down", "right"),
+    [
+        ((112, 120), (0, 5, 112, 110), (0, 5, 112, 109), 6, True),  # its feet
+        ((112, 120), (0, 5, 112, 110), (0, 5, 112, 109), 7, False),
+        ((112, 120), (0, 5, 112, 110), (0, 5, 112, 109), 0, False),
+        ((112, 120), (0, 5, 112, 117), (0, 5, 112, 109), 3, True),  # its shadow first
+        ((112, 120), (0, 5, 112, 120), (0, 5, 112, 118), 0, True),  # no room left
+        ((112, 120), (0, 0, 112, 90), (0, 0, 112, 90), 0, True),  # hangs from the top
+        ((112, 120), (0, 0, 112, 90), (0, 0, 112, 90), 9, False),
+        ((48, 48), (0, 5, 48, 40), (0, 5, 48, 40), 0, True),  # no boss
+        ((48, 48), (0, 5, 48, 40), (0, 5, 48, 40), 3, False),
+    ],
+)
+def test_a_boss_picture_is_moved_down_to_the_ground_and_no_other(
+    size: tuple[int, int], drawn: Any, body: Any, down: int, right: bool
+) -> None:
+    assert soc_hand_cmp.stands(size, drawn, body, down) == right
+
+
+def test_what_a_monsters_two_pictures_have_to_show() -> None:
+    whole, bare = (Image.new("RGBA", (4, 3)) for _ in range(2))
+    red, green, ground = (200, 0, 0, 255), (0, 200, 0, 255), (33, 33, 33, 255)
+    for picture in (whole, bare):
+        picture.putpixel((0, 0), green)
+        picture.putpixel((1, 0), red)
+    whole.putpixel((0, 1), ground)
+    whole.putpixel((2, 1), ground)
+    dark = soc_hand_cmp.SHADOW
+    assert soc_hand_cmp.expected(whole, bare, 1, edge=False) == (
+        {(0, 1): green, (1, 1): red},
+        {(0, 2): dark, (2, 2): dark},
+    )
+    assert soc_hand_cmp.expected(whole, bare, 0, edge=True) == (
+        {(0, 0): green, (1, 0): green, (2, 0): red},
+        {(0, 1): dark, (1, 1): dark, (3, 1): dark},
+    )
+
+
+def test_a_monster_without_its_second_picture_is_a_fault(tmp_path: Path) -> None:
+    hands = object.__new__(soc_hand_cmp.Hands)
+    hands.tally, hands.mod, body = Tally(), tmp_path, "a/G_C00"
+    hands.tables = {
+        "monster.csv": {7: {"monster_asset_id": "3"}},
+        "monster_asset.csv": {3: {"group_name": "g"}},
+    }
+    for path in (f"g/{body}.png", "packs/none.png"):
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (2, 2)).save(file)
+        file.with_suffix(".spritedata").write_text("placed")
+    number = hashlib.sha256((tmp_path / f"g/{body}.png").read_bytes()).hexdigest()
+    said = {"group": "g", "body": body, "body_sha256": number, "shadow": "a/G_Shadow"}
+    said |= {"shadow_sha256": number, "empty": "packs/none.png"}
+    (tmp_path / "packs/pictures.json").write_text(json.dumps([said]))
+    hands.told("it", 7)
+    assert [where for where, _ in hands.tally.faults] == ["it, Shadow", "it, none"]
+
+
+def test_a_cut_off_picture_comes_in_from_the_screens_edge() -> None:
+    x = f"monster8_{soc_fights_cmp.PLACES[0]}"
+    empty = {f"monster{n}": "0" for n in soc_fights_cmp.SLOT_TABLES}
+    held = object.__new__(soc_fights_cmp.Fights)
+    held.tally, held.numbers = Tally(), {soc_fights_cmp.CUT_OFF: 20143}
+    held.own = [empty | {"monster8": "1", x: own} for own in ("45", "25")]
+    train = empty | {"monster8": "20143"}
+    other = empty | {"monster8": "7", x: "3"}
+    assert held.at_the_edge(other, "party 1") == [other]
+    stood = held.at_the_edge(train | {x: "-26"}, "party 2")
+    assert [row[x] for row in stood] == ["25", "45"]
+    assert not held.tally.faults
+    for shown in ("45", "-25", "-27", "-30"):
+        held.at_the_edge(train | {x: shown}, "party 3")
+    assert len(held.tally.faults) == 4
 
 
 # the floors (soc_floor_cmp)

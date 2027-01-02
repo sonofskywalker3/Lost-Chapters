@@ -54,6 +54,9 @@ SHARED = 0x1F  # the ROM's backgrounds before this are FF1 PR's, one further on
 BACKGROUNDS = 0x27
 SLOT_TABLES = range(1, PARTY_SLOTS + 1)
 PLACES = ("x_position", "y_position", "group")
+# the Phantom Train, the ROM's one picture that is cut off at its left: its first column is the screen's first, as in
+# the ROM. One less and a column is lost, one more and the ground shows to its left
+CUT_OFF, EDGE_X = 0x8F, -26
 FIRST_STRIKE = ("battle_pattern5", "battle_pattern6")
 RUN, STAY = "0", "2"  # not_escape
 
@@ -205,10 +208,26 @@ class Fights:
             self.one_of("pictures", at, behind, {b for _, b in meant})
             tracks = {BOSS_MUSIC.get(f, usual) for f, _ in meant}
             self.one_of("tracks", at, row["battle_bgm_asset_id"], tracks)
-            place = standing(row)
+            stood = [standing(r) for r in self.at_the_edge(row, at)]
             self.tally.compared["places"] += 1
-            if not any(place <= own for own in stands):
+            if not any(place <= own for own in stands for place in stood):
                 self.tally.wrong(at, "stands where no battle of FF1 PR's does")
+
+    def at_the_edge(self, row: Row, at: str) -> list[Row]:
+        """The party; with the cut-off monster, which is held to the screen's edge, the party with it at each x
+        FF1 PR has in its slot."""
+        for n in SLOT_TABLES:
+            if row[f"monster{n}"] != str(self.numbers[CUT_OFF]):
+                continue
+            x = f"monster{n}_{PLACES[0]}"
+            self.tally.compared["places"] += 1
+            if int(row[x]) != EDGE_X:
+                self.tally.wrong(
+                    at, f"its picture's cut end shows, or is lost, at x {row[x]}"
+                )
+            own = {r[x] for r in self.own if r[f"monster{n}"] != "0"}
+            return [row | {x: one} for one in sorted(own)]
+        return [row]
 
     def one_of(self, kind: str, at: str, got: Any, wanted: Any) -> None:
         wanted = list(wanted)

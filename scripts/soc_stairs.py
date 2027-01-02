@@ -23,7 +23,7 @@ log = logging.getLogger("soc_stairs")
 
 # Floors whose stairs cell shows no stairs in the tiles FF1 PR has for it (each
 # checked in a picture): the floors on Dawn of Souls' new tilesets, and 0x99, whose stairs tile 1
-# has a chest in its atlas cell (it was drawn as wall: C76, 2026-12-01). They take Earth Cave's stairs,
+# has a chest in its atlas cell (it was drawn as wall). They take Earth Cave's stairs,
 # pasted. Not the floors whose own atlas holds FF1 PR's repaint of their stairs tile (soc_layout): 0x8C
 # (tile 8), the desert 0x8B (tile 15, from Caravan's atlas in the GBA order) and 0x7D, 0x8F,
 # 0xB5, 0xC2, 0xC3, 0xC4, 0xD1 (tile 15: FF1 PR's own picture, as every other tile is

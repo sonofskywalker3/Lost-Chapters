@@ -216,7 +216,10 @@ internal static class Visits
                         Ints(c.GetProperty("floor")).ToList())).ToList()
                     : null,
                 d.TryGetProperty("boss_chest_flags", out JsonElement bossChests) ? Ints(bossChests) : null,
-                d.TryGetProperty("visited_flag", out JsonElement visited) ? visited.GetInt32() : 0
+                d.TryGetProperty("visited_flag", out JsonElement visited) ? visited.GetInt32() : 0,
+                d.TryGetProperty("order_swaps", out JsonElement swaps)
+                    ? swaps.EnumerateObject().ToDictionary(s => int.Parse(s.Name), s => (s.Value[0].GetInt32(), s.Value[1].GetInt32()))
+                    : null
             ));
             foreach (JsonProperty m in d.GetProperty("maps").EnumerateObject())
             {
@@ -454,7 +457,7 @@ internal static class Visits
     /// <summary>A new visit: new floors, bosses back, chests refilled (empty where not rolled).</summary>
     private static VisitState Roll(DungeonData d)
     {
-        uint seed = unchecked((uint)random.Next() ^ ((uint)random.Next() << 1));
+        uint seed = OrderMend.NewVisit(d, unchecked((uint)random.Next() ^ ((uint)random.Next() << 1)));
         var visit = new VisitState(d.Index, 0, seed);
         DataStorage s = DataStorage.Instance;
         Migration.MarkNewLayout(s);

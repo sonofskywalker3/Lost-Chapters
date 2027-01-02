@@ -11,8 +11,10 @@ every copy it makes of one that both games have:
   blow. The undead are FF1 PR's here: weak to holy too, and stone's element is not held off (decided);
 - **what it does in its turn**: the chances of the ROM's lists of spells and skills. The ROM goes through a list in
   order; here each entry has its share of the chance;
-- **the abilities the mod adds**: strength, accuracy, element, targets, and what
-  they do (damage, or which ailment).
+- **the abilities the mod adds**: strength, accuracy, element, targets, what they do (damage, or which ailment), and
+  their picture: FF1 PR's own of the base ability the ROM draws in exactly the same way (script, sheet and colours),
+  the one ``LOOKS`` names, with why, for each the ROM draws in a way of its own; and never one that does not end or
+  leaves its target unseen.
 
 Exit 1 when one differs, or when there is nothing to compare.
 """
@@ -26,6 +28,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+import soc_ids
 import soc_names
 import soc_tally
 from soc_numbers_cmp import CONTENT_TABLE, CONTENT_TYPES
@@ -63,6 +66,56 @@ NEAR = 0.02  # a chance is written with two decimals
 TARGETS = {"one_enemy": "3", "all_enemies": "4"}
 RANGES = ("renge_id", "menu_renge_id", "battle_renge_id")
 FUNCTION, DAMAGE = "battle_function_group_id", "damage"
+PICTURE = "battle_effect_asset_id"
+EFFECTS = "battle_effect_asset.csv"
+DRAWN_BY = (
+    "mode",
+    "script_offset",
+    "art_offset",
+    "palette_offset",
+)  # all of how the ROM draws a spell
+# effects no attack may have. An ailment's own (a row of condition.csv names it, or its name says so) goes round for
+# good, and the battle with it (87 seen); Teleport's and Banish's leave one who lives through them unseen (50 and 58,
+# both seen), unless the mod has put a walk in the place of what they do to their target
+AILMENT_S = "_stat"
+HIDES = frozenset({"ef_ff0_teleport", "ef_ff0_banish"})
+WALK = "walk"
+# The effect each of the ROM's added skills must have, what the plugin must change in it (hits.json), and why: what
+# the ROM draws, seen in the emulator, and what was seen of FF1 PR's. Changing one is a decision about looks: compare
+# the two games' frames first. Kept apart from the builder's own tables, so that a wrong picture there is refused here.
+LOOKS: dict[int, tuple[str, frozenset[str], str]] = {
+    91: (
+        "ef_ff0_thunder",
+        frozenset(),
+        "Thunder: drawn just as the spell is, a bolt on one",
+    ),
+    92: (
+        "ef_ff0_fire",
+        frozenset({"colours", "field", "sizes", "with"}),
+        "Scorch: small bursts of fire come and go on one, before a red field",
+    ),
+    93: (
+        "ef_ff0_gazestone",
+        frozenset({"colours", "field", "with"}),
+        "Ray: a gaze before a dark field, and three pillars of light on one",
+    ),
+    94: ("ef_ff0_hitslashllwhite", frozenset(), "Excalipur: one long white slash"),
+    95: ("ef_ff1_hitwindslash", frozenset(), "Wind Slash: white crescents of wind"),
+    96: ("ef_ff1_hitbeam", frozenset(), "Wave Cannon: a beam at each in turn"),
+    97: ("ef_ff0_tsunami", frozenset(), "Tidal Wave: a sea that rolls over the party"),
+    98: (
+        "ef_ff0_banish",
+        frozenset({"without", WALK}),
+        "Wormhole: no picture; its target is drawn to the monster and dropped",
+    ),
+    99: ("ef_ff0_firaga", frozenset(), "Comet: balls of fire that burst on one"),
+    100: ("ef_ff1_snort", frozenset(), "Snort: a puff, and the target blown away"),
+    101: (
+        "ef_ff0_scourge",
+        frozenset({"colours", "field", "sizes", "with", "without"}),
+        "Acid Rain: drops fall before a pale field, a blue splash on each in turn",
+    ),
+}
 # FF1 PR's skills that give an ailment carry the mind's element, or stone's for poison (all it shares with the ROM)
 SKILL_ELEMENTS = {
     **dict.fromkeys(CONDITIONS, ELEMENTS["mind"]),
@@ -76,6 +129,7 @@ class Monsters:
         self.mod, self.gba = mod, gba
         self.pairs = Pairs(mod, gba, export)
         self.tables = self.pairs.tables
+        self.hits = soc_tally.told(mod, "hits.json")
         self.spells = {r["id"]: r for r in self.pairs.records(SPELL)}
         self.scripts = {
             int(r["id"]): r["script_name"]
@@ -83,7 +137,7 @@ class Monsters:
         }
         self.tally = Tally(
             *("drops", "drops' chances", "elements", "ailments held off", "kinds"),
-            *("critical hits", "blows' ailments", "turns", "abilities"),
+            *("critical hits", "blows' ailments", "turns", "abilities", "pictures"),
         )
 
     def rows(self) -> Iterator[tuple[str, Row, Row]]:
@@ -225,6 +279,44 @@ class Monsters:
             ("function", row[FUNCTION], self.functions.get(does(r))),
         ):
             self.tally.hold("abilities", where, got, want, what)
+        self.picture(where, r, row)
+
+    def picture(self, where: str, r: Row, row: Row) -> None:
+        picture = row[PICTURE]
+        name = self.tables[EFFECTS].get(int(picture), {}).get("asset_name", "")
+        change = self.hits.get(picture, {})
+        never = self.ailment_s(picture, name) or (name in HIDES and WALK not in change)
+        self.tally.hold("pictures", where, never, False, "no attack's effect")
+        if change and int(picture) < soc_ids.first(EFFECTS.removesuffix(".csv")):
+            self.tally.wrong(where, f"changes FF1 PR's own picture {picture}")
+        if look := LOOKS.get(r["id"]):
+            effect, changed, why = look
+            self.tally.hold("pictures", where, name, effect, why)
+            self.tally.hold("pictures", where, sorted(change), sorted(changed), why)
+        elif r.get("added_by_extra_content"):
+            self.tally.wrong(where, "has no line in LOOKS: how does the ROM draw it?")
+        elif own := self.tables["ability.csv"].get(r["id"] + SKILL_ON):
+            self.tally.hold("pictures", where, picture, own[PICTURE], "FF1 PR's own")
+        # a look of the mod's own is nearer to the ROM than what FF1 PR draws for the like skill (Ray and Gaze)
+        if not change and (want := self.drawn_like(r)) is not None:
+            self.tally.hold("pictures", where, row[PICTURE], want)
+
+    def ailment_s(self, picture: str, name: str) -> bool:
+        return AILMENT_S in name or picture in {
+            row[PICTURE] for row in self.tables["condition.csv"].values()
+        }
+
+    def drawn_like(self, r: Row) -> str | None:
+        """The picture of FF1 PR's ability for the first of the ROM's own that it draws in exactly the same way."""
+        want = [r["animation"].get(k) for k in DRAWN_BY]
+        for other in self.spells.values():
+            if other["id"] == r["id"] or other.get("added_by_extra_content"):
+                continue
+            if [other["animation"].get(k) for k in DRAWN_BY] == want:
+                row = self.tables["ability.csv"].get(self.ability_of(other["id"]))
+                if row:
+                    return row[PICTURE]
+        return None
 
 
 def ails(r: Row) -> str | None:

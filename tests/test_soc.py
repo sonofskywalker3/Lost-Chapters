@@ -6,7 +6,6 @@ import copy
 import csv
 import dataclasses
 import hashlib
-import io
 import json
 import shutil
 import sys
@@ -29,6 +28,7 @@ import soc_fieldsprites
 import soc_floor
 import soc_inputs
 import soc_layout
+import soc_mends
 import soc_modwriter
 import soc_pr_shows
 import soc_romfloor
@@ -349,7 +349,7 @@ def test_room_doors_and_the_places_inside_rooms() -> None:
 
 
 def test_a_door_that_is_a_way_out_is_met_on_the_corridors_layer() -> None:
-    """A62: the way down stands where the party walks, and no switch takes the party off that layer."""
+    """The way down stands where the party walks, and no switch takes the party off that layer."""
     out = soc_floor.entities(
         _with_room_door(_template_entities()),
         [(10, 37)],
@@ -407,7 +407,7 @@ def test_a_room_door_plays_as_the_games_own(backwards: bool) -> None:
 
 
 def test_a_plain_doorway_takes_the_games_own_shut_door() -> None:
-    """C156: a floor drawn in another tileset's closest tiles has its room doors drawn as FF1 PR's."""
+    """A floor drawn in another tileset's closest tiles has its room doors drawn as FF1 PR's."""
     import soc_roomdoors
 
     def floor(data: list[int]) -> dict[str, Any]:
@@ -436,7 +436,7 @@ def test_a_plain_doorway_takes_the_games_own_shut_door() -> None:
 
 
 def test_a_tile_the_games_own_maps_move_moves_on_the_built_floor() -> None:
-    """C195: the template lists only its own moving tiles; another map of the atlas gives the rest."""
+    """The template lists only its own moving tiles; another map of the atlas gives the rest."""
 
     def own(image: str, moving: dict[int, list[int]]) -> dict[str, Any]:
         tiles = [
@@ -462,7 +462,7 @@ def test_a_tile_the_games_own_maps_move_moves_on_the_built_floor() -> None:
 
 
 def test_a_wall_with_no_lamp_beside_it_does_not_light_up() -> None:
-    """C196: 804 lights its right side, 802 both; without a lamp there the still twin is drawn."""
+    """804 lights its right side, 802 both; without a lamp there the still twin is drawn."""
     import soc_lampglow as glow
 
     data = [802, 804, 609, 802, 609, 802, 804, 804]
@@ -475,7 +475,7 @@ def test_a_wall_with_no_lamp_beside_it_does_not_light_up() -> None:
 
 
 def test_the_second_places_door_keeps_its_shut_and_open_frames(tmp_path: Path) -> None:
-    """C158: 0xAE's doors are the Western Keep's own, not taken for plain doorways."""
+    """0xAE's doors are the Western Keep's own, not taken for plain doorways."""
     import soc_newtiles
     import soc_tilesets
 
@@ -876,7 +876,7 @@ def test_a_world_doors_picture_is_laid_over_its_own_bottom_tile() -> None:
     }
     assert got == {"BottomLayer": 1040, "GroundLayer": 1043, "UpperLayer": 0}
     by_name = {d.name: d for d in soc_dungeon.DUNGEONS}
-    # C99: Whisperwind passes like the Waterfall Cavern and shows FF1 PR's mouth; C102: Earthgift
+    # Whisperwind passes like the Waterfall Cavern and shows FF1 PR's mouth; Earthgift
     # takes the plain mouth, not the Cavern of Earth's cell with the pond's animated edge
     assert by_name["Whisperwind Cove"].world_picture == soc_dungeon.PR_CAVE_MOUTH
     assert by_name["Earthgift Shrine"].world_lookalike == soc_dungeon.PR_CAVE_MOUTH
@@ -1226,6 +1226,37 @@ def test_a_map_plays_its_own_gba_track() -> None:
 
     assert soc_dungeon.map_music({"music": 0x14}) == {"bgm_id": "79"}  # Game Over
     assert soc_dungeon.map_music({"music": 0x77}) == {}  # unknown: the base row's
+
+
+def test_the_ten_chest_floor_can_land_everywhere_and_nothing_else_is_lost() -> None:
+    bosses = [10, 20, 30, 40]
+    cove = {
+        "floors": 40,
+        "boss_floors": [{"floor": f} for f in bosses],
+        "normal_maps": list(range(soc_mends.TEN_CHESTS, soc_mends.TEN_CHESTS + 36)),
+    }
+    swaps = soc_mends.order_swaps(soc_mends.WHISPERWIND)
+    assert soc_mends.order_faults(cove, swaps) == []
+    told = " ".join(soc_mends.order_faults(cove, {}))
+    assert [f for f in range(1, 41) if f"B{f} in 0 orders" in told] == list(
+        soc_mends.UNMET_FLOORS
+    )
+    assert [sum(f in s for s in swaps.values()) for f in (18, 33)] == [3, 16]
+    for gone in swaps:  # one order fewer is refused
+        assert soc_mends.order_faults(
+            cove, {s: f for s, f in swaps.items() if s != gone}
+        )
+    one_more = soc_mends.ten_chest_swaps(soc_mends.ORDERS_ON_B33 + 1)
+    assert soc_mends.order_faults(cove, {str(s): list(f) for s, f in one_more.items()})
+    assert soc_mends.order_faults(cove, swaps | {"17": [1, 5]})
+    elsewhere = cove | {"normal_maps": list(range(36))}
+    assert soc_mends.order_faults(elsewhere, {}) == []
+    assert soc_mends.order_faults(elsewhere, {"5": [3, 4]})
+    for orders in range(1, len(soc_mends.TO_B33) + 1):  # whatever number is chosen
+        chosen = soc_mends.ten_chest_swaps(orders)
+        built = {str(seed): list(floors) for seed, floors in chosen.items()}
+        assert soc_mends.order_faults(cove, built, orders) == []
+        assert sum(33 in floors for floors in chosen.values()) == orders
 
 
 def test_stairs_skip_a_floor_that_is_not_built(tmp_path: Path) -> None:
@@ -1916,7 +1947,9 @@ def test_a_new_weapon_gets_its_own_picture_and_its_hit(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     (master / "battle_effect_asset.csv").write_text(
-        "id,asset_name,se_asset_id\n97,ef_ff1_hitslashspurple,388\n",
+        "id,asset_name,se_asset_id\n97,ef_ff1_hitslashspurple,388\n"
+        "49,ef_ff0_scourge,232\n58,ef_ff0_banish,241\n30,ef_ff0_fire,218\n"
+        "70,ef_ff0_gazestone,248\n",
         encoding="utf-8",
     )
     pictures = tmp_path / "gba" / "sprites" / "weapons"
@@ -1955,9 +1988,13 @@ def test_a_new_weapon_gets_its_own_picture_and_its_hit(tmp_path: Path) -> None:
         ["20042", "wp_ff1_n42_c00", "1", "2", "33"],
     ]
     looks.write(mod, tmp_path / "export")
-    (hit,) = mod.tables["battle_effect_asset"][1]
-    assert hit == [soc_weaponlooks.NEW_HITS[0x2B], "ef_ff1_hitslashspurple", "388"]
-    assert list(json.loads(mod.extra_files["hits.json"])) == [hit[0]]
+    added = mod.tables["battle_effect_asset"][1]
+    hit = [soc_weaponlooks.NEW_HITS[0x2B], "ef_ff1_hitslashspurple", "388"]
+    assert added[0] == hit
+    # each changed picture is a row of its own, and the plugin is told what to change in it
+    assert list(json.loads(mod.extra_files["hits.json"])) == [r[0] for r in added]
+    names = ("scourge", "banish", "fire", "gazestone")
+    assert [r[1] for r in added[1:]] == [f"ef_ff0_{name}" for name in names]
     # in the bottom left corner of the kind's own canvas, where the game holds it
     for name, size in (("41", (32, 28)), ("42", (54, 46))):
         (path,) = mod.out.rglob(f"WP_FF1_N{name}_C00/Default_03.png")
@@ -2162,6 +2199,20 @@ def test_a_monster_sets_weights_add_up_to_the_games_whole() -> None:
     rates = [int(row[f"monster_set{n}_rate"]) for n in (1, 2, 3)]
     # past its threshold FF1 PR rolls 1-1000 against the set: vanilla sets sum to 1000
     assert sum(rates) == e.SET_WHOLE and rates == [750, 188, 62]
+
+
+def test_a_boss_cut_off_at_its_left_stands_at_the_screens_edge() -> None:
+    import soc_encounters as e
+
+    (cut, x), *_ = e.AT_THE_EDGE.items()
+    header = ["id", "battle_pattern5", "battle_pattern6", "not_escape"]
+    header += ["battle_background_asset_id", "monster7", "monster7_x_position"]
+    lays = {("fiend",): e.Layout([(7, "fiend")], dict.fromkeys(header, "45"))}
+    b = e.Builder(header, lays, {cut: "fiend", 1: "fiend"}, {}, 500)
+    for boss in (cut, 1):
+        groups = [{"monster": boss, "min": 1, "max": 1}]
+        b.party({"id": boss, "groups": groups, "can_run": False}, 9)
+    assert [row[-1] for row in b.rows] == [x, "45"]
 
 
 def test_every_table_is_built_at_every_tier_for_the_visits() -> None:
@@ -2796,6 +2847,7 @@ def test_a_dungeon_is_a_place_see_map_can_open(
 
 def test_an_ability_the_pr_lacks_becomes_a_row_with_the_gbas_power_and_art() -> None:
     import soc_abilities
+    import soc_hits
 
     game = _monster_game()
     scorch = game.spells[2]  # damage 96, fire, one enemy, drawn like spell 1
@@ -2805,7 +2857,7 @@ def test_an_ability_the_pr_lacks_becomes_a_row_with_the_gbas_power_and_art() -> 
             "40": {"id": "40", "sort_id": "40", "standard_value": "30", "battle_effect_asset_id": "81"}}  # fmt: skip
     scorch["animation"]["same_art_as"] = [1]
     scorch["accuracy"] = 32
-    art = soc_abilities.art(game, scorch, rows)
+    art = soc_abilities.art(game, scorch, rows, {})
     row = soc_abilities.ability_row(rows["9"], scorch, 500, art, "1")
     assert (row["id"], row["standard_value"], row["battle_effect_asset_id"]) == (
         "500",
@@ -2813,6 +2865,13 @@ def test_an_ability_the_pr_lacks_becomes_a_row_with_the_gbas_power_and_art() -> 
         "81",
     )
     assert (row["adding_hit_rate"], row["attribute_id"]) == ("32", "1")  # GBA's, fire
+    # one that was seen to be drawn as another effect has that, whatever sheet it shares
+    wind = scorch | {"id": 95}
+    effects = {"ef_ff1_hitwindslash": "137"}
+    assert soc_abilities.art(game, wind, rows, effects) == "137"
+    # one that no effect of FF1 PR's draws has the mod's own changed one
+    rain = scorch | {"id": 101}
+    assert soc_abilities.art(game, rain, rows, {}) == soc_hits.ACID_RAIN
 
 
 def test_an_ability_the_pr_lacks_gets_the_closest_stand_in() -> None:
@@ -2957,7 +3016,7 @@ def test_a_boss_event_gives_its_lines_battles_flag_and_seal(tmp_path: Path) -> N
     assert touch[1]["operands"]["iValues"][:3] == [b.flag, 1, 5]  # beaten: nothing
     assert [x["mnemonic"] for x in touch[2:5]] == ["Msg", "Encount", "Exit"]
     first = soc_bosses.after_script(b, 0, [700, 701], ["a1", "a2"], "seal")["Mnemonics"]
-    # C136: the first form hidden and the field back from white before his line, then the
+    # the first form hidden and the field back from white before his line, then the
     # second form; no flag until that one is won
     assert [x["mnemonic"] for x in first[1:7]] == [
         "Call",
@@ -2975,7 +3034,7 @@ def test_a_boss_event_gives_its_lines_battles_flag_and_seal(tmp_path: Path) -> N
     script = soc_bosses.after_script(b, 1, [700, 701], ["a1", "a2"], "seal")
     last = script["Mnemonics"]
     assert (b.won_flags, b.after) == ((0,), ("A smell of fresh paint...",))
-    # C133: in place and in the event's order, the party never moved: the orb hidden, the boss's
+    # in place and in the event's order, the party never moved: the orb hidden, the boss's
     # flag with the event's own, the seal, the field back from white over 24 frames, the line
     assert [x["mnemonic"] for x in last[1:10]] == [
         "Call",
@@ -3576,7 +3635,7 @@ def test_a_task_is_done_once_every_slot_is_filled() -> None:
 
 
 def test_the_lost_souls_stairs_are_drawn_under_the_white(tmp_path: Path) -> None:
-    """C120, 0xB0: the last soul's event fills its slot, waits 40 frames, fades to white and only
+    """0xB0: the last soul's event fills its slot, waits 40 frames, fades to white and only
     then draws the stairs (0x9A with 1, 1); 0x9A with 1, 0 leaves them plain ground."""
     import soc_npcs
     import soc_stairs
@@ -3704,7 +3763,7 @@ def test_the_trial_map_script_hides_dragons_until_asked_and_once_beaten() -> Non
 
 
 def test_a_person_the_start_up_removes_is_hidden_on_every_load() -> None:
-    """C144: Toy Town's boy, whom 0xD1's start-up removes once flag 3 is set. A seal's statue (a main
+    """Toy Town's boy, whom 0xD1's start-up removes once flag 3 is set. A seal's statue (a main
     flag) and a person the build has no entity for (0x7F's boss) are other parts' work."""
     import soc_npcs
     import soc_trial
@@ -3768,14 +3827,14 @@ def test_a_beaten_dragon_fades_back_as_its_event_does() -> None:
         for m in ms
         if m["mnemonic"] == "FadeIn"
     ]
-    # C152: only the event's own: after an instant one from black it would show nothing
+    # only the event's own: after an instant one from black it would show nothing
     assert fades == [([255, 255, 255], 0.4)]
     hide = ms[next(m for m in ms if m["mnemonic"] == "Call")["operands"]["iValues"][0]]
     assert hide["mnemonic"] == "Nop" and ms.index(hide) > len(fades)
 
 
 def test_only_the_builds_own_black_fade_gives_way_to_the_events() -> None:
-    """C152: FF1 PR fades from the opacity it finds, so the event's own fade needs the dark."""
+    """FF1 PR fades from the opacity it finds, so the event's own fade needs the dark."""
     import soc_events
 
     def lit(between: list[dict[str, Any]], seconds: float = 0.0) -> bool:
@@ -4289,6 +4348,34 @@ def test_nobody_wanders_onto_a_door_or_the_stairs() -> None:
     assert soc_npcs.closed_cells(gba) == [[1, 0], [1, 1], [2, 0]]
 
 
+def test_a_world_s_shut_ground_is_listed_where_somebody_could_step_onto_it() -> None:
+    import soc_npcs
+
+    shut, one_side = 15, 1
+    row = [0, one_side, shut, shut, shut, shut]  # the last lies beside the first
+    gba = {"width": 6, "height": 1, "collision": row}
+    assert soc_npcs.shut_cells(gba) == [[2, 0], [5, 0]]
+    river = gba | {"canoe": [(1, 0)]}
+    assert soc_npcs.shut_cells(river) == [[1, 0], [5, 0]]
+
+
+def test_a_mended_tile_changes_the_picture_alone_and_only_on_its_own_rom() -> None:
+    (x, y), (theirs, ours) = next(iter(soc_mends.TILE_MENDS[0xD2].items()))
+    width, cell = x + 1, y * (x + 1) + x
+    size = width * 60
+    tiles = [0] * size
+    for (cx, cy), (was, _) in soc_mends.TILE_MENDS[0xD2].items():
+        tiles[cy * width + cx] = was
+    floor = {"id": 0xD2, "width": width, "tiles": tiles, "terrain": [3] * size}
+    floor["layers"] = [{"tiles": list(tiles)}, {"tiles": [t + 512 for t in tiles]}]
+    got = soc_mends.with_mended_tiles(floor)
+    assert got["tiles"][cell] == got["layers"][0]["tiles"][cell] == ours
+    assert got["layers"][1]["tiles"][cell] == ours + 512
+    assert got["terrain"] == floor["terrain"] and floor["tiles"][cell] == theirs
+    with pytest.raises(ValueError, match="not the ROM"):
+        soc_mends.with_mended_tiles(got)
+
+
 def test_the_small_worlds_are_drawn_from_ff1_prs_world_cut_to_dos_size() -> None:
     import soc_floor
     import soc_tilesets
@@ -4613,7 +4700,7 @@ def test_world_doors_on_the_sea_are_ship_doors(
 
 
 def test_small_world_land_has_ff1_prs_attribute_for_its_class() -> None:
-    """C100: each walkable Dawn of Souls class gets the attribute FF1 PR's own world gives it, so only the forest
+    """Each walkable Dawn of Souls class gets the attribute FF1 PR's own world gives it, so only the forest
     hides the party's legs (FF1 PR's forest-foot attributes 7 and 9); every land cell had 7, so the party waded
     through the sand on 929."""
     import soc_world
@@ -4625,13 +4712,45 @@ def test_small_world_land_has_ff1_prs_attribute_for_its_class() -> None:
         13,
         12,
         2,
-        17,
+        11,
     ]  # airship fields, forest, desert, marsh, swamp, fields, other
     gba = {"terrain": classes, "collision": [0] * len(classes)}
     got = soc_world.attributes(gba)
     assert got == [4, 7, 15, 14, 13, 3, 3]
     forest_foot = {7, 9}
     assert [a in forest_foot for a in got] == [c == 6 for c in classes]
+
+
+def test_a_small_worlds_bridge_is_walked_over_and_sailed_under() -> None:
+    """A bridge's middle, walked, and its two ends, which nobody on foot can stand on."""
+    import soc_world
+
+    gba = {"terrain": [15, 17, 17, 17, 15], "collision": [15, 15, 0, 15, 15]}
+    assert soc_world.attributes(gba) == [16, 16, 18, 16, 16]
+
+
+def test_a_small_worlds_bridge_hides_the_ship(tmp_path: Path) -> None:
+    """FF1 PR's own deck, in front of the ship alone, laid over the bridge's 3 x 3 cells."""
+    import soc_world
+
+    def deck(object_id: int) -> dict:
+        ids = {"entity_id": object_id, "asset_id": soc_world.DECK_OBJECT, "front": True}
+        props = [{"name": k, "value": v} for k, v in ids.items()]
+        return {"id": object_id, "gid": 1001, "x": 2304, "y": 2352, "properties": props}
+
+    sets = {"layers": [{"name": "UpperObject", "objects": [deck(276)]}]}
+    (tmp_path / soc_world.DECK_FROM).write_text(json.dumps(sets), encoding="utf-8")
+    sea = [15] * 5
+    gba = {"id": 0xD3, "width": 5, "terrain": [*sea, 15, 17, 17, 17, 15, *sea]}
+    own = {"layers": [{"name": "UpperObject", "objects": [{"id": 4}]}]}
+    out = soc_world.with_bridge_decks(own, gba, tmp_path, None)
+    assert out["layers"][0]["objects"] == [{"id": 4}, {**deck(5), "x": 16, "y": 48}]
+    assert (
+        soc_world.with_bridge_decks(own, {**gba, "terrain": sea * 3}, tmp_path, None)
+        == own
+    )
+    with pytest.raises(ValueError, match="3 cells wide"):
+        soc_world.bridge_tops({**gba, "terrain": [*sea, 15, 17, 17, 15, 15, *sea]})
 
 
 def test_event_sounds_play_pr_effects() -> None:
@@ -4689,6 +4808,44 @@ def test_the_cloud_sea_opens_on_the_sky() -> None:
         tilemap["layers"][0]["name"] == soc_dungeon.SKY_LAYER
     )  # the sky under the tiles
     assert tilemap["layers"][0]["id"] == 7
+
+
+def test_a_small_worlds_river_is_told_from_its_sea() -> None:
+    """Rivers and their banks green, the sea clear and paler by the land, a mouth fading the way to the sea."""
+    import soc_water
+
+    # land, a river that runs right, open sea that goes on at the other edge, where the land is again
+    gba = {"width": 24, "height": 1, "terrain": [2, 9, 9, *[15] * 21]}
+    picture = soc_water.picture(gba)
+    assert picture.size == (48, 2)
+    got = [picture.getpixel((x, 0)) for x in range(48)]
+    # the land has the sea on its other side: green on the river's alone
+    assert got[:4] == [(0, 0, 0, soc_water.SHELF[0]), *[soc_water.RIVER] * 3]
+    assert got[4:6] == [
+        (255, soc_water.INNER, 128, 255),
+        (255, soc_water.OUTER, 128, 255),
+    ]
+    sea = got[6:46:2]
+    assert {c[:3] for c in sea} == {(0, 0, 0)}
+    pale = [c[3] for c in sea]
+    assert pale[:10] == sorted(pale[:10], reverse=True)
+    assert (pale[0], min(pale), pale[-1]) == (soc_water.SHELF[3], 0, soc_water.SHELF[2])
+    # as the shader reads it: the small world in the bottom left corner, on past its right edge, above its top and,
+    # before its first cell, at the far end; half a cell to the right, as FF1 PR's own
+    read = soc_water.as_read(picture)
+    assert read.size == (1024, 1024)
+    for start in (0, 24 * 4, 1024 - 24 * 4):
+        for row in (1022, 1018):
+            line = [read.getpixel((start + x, row))[1] for x in range(5, 18)]
+            assert line[:4] == [255] * 4  # from the land's river side to the mouth
+            assert line[4:] == sorted(line[4:], reverse=True) and line[-1] == 0
+    # a world of near half the big one's width: the lap before 0 is whole, as the one at 0 is
+    wide = Image.new("RGBA", (240, 2))
+    wide.putdata([(x, 0, 0, 255) for x in range(240)] * 2)
+    read = soc_water.as_read(wide)
+    shift = 1024 - 480
+    for x in range(8, 472, 8):
+        assert read.getpixel((x, 1022)) == read.getpixel((shift + x, 1022)), x
 
 
 def test_the_cloud_sea_repeats_across_ff1_prs_wider_view(tmp_path: Path) -> None:
@@ -5913,7 +6070,7 @@ def test_a_dawn_of_souls_person_looks_where_he_faces(
 def test_dawn_of_souls_objects_loop_standing_and_people_only_walking() -> None:
     import soc_fieldsprites as fs
 
-    # C97: the Star Ruby's four sparkles, 12 game frames each, loop standing (mode 1, a whole cycle)
+    # the Star Ruby's four sparkles, 12 game frames each, loop standing (mode 1, a whole cycle)
     ruby, _ = fs.dos_anim(4, fs.OBJECT_CYCLES[0x58])
     (only,) = ruby["animation"]
     assert (only["play_mode"], only["play_speed"]) == (1, 0.8)
@@ -6099,7 +6256,7 @@ BLUE, RED = (0, 0, 255, 255), (255, 0, 0, 255)
             1,
             True,
             [(BLUE, 133), (RED, 134), (BLUE, 133)],
-        ),  # C90: the loop's steps, in ms
+        ),  # the loop's steps, in ms
         (0, False, None),  # a foreground cell with nothing drawn
         (-1, False, None),  # no foreground tile
     ],
@@ -6142,7 +6299,7 @@ def test_a_world_doors_mark_is_the_originals_foreground_tile_animated(
 
 
 def test_jingle_with_its_line_in_either_order() -> None:
-    """C7/C83: Dawn of Souls' pause, jingle, line, wait, resume is one MsgFunfare whichever of the
+    """Dawn of Souls' pause, jingle, line, wait, resume is one MsgFunfare whichever of the
     jingle and the line comes first (2371 loads the line first, 234B plays the jingle first), wrapped
     the way FF1 PR's crown scene is (PauseBGM 0 1 ... PauseBGM 0 0), never ReplayBgm."""
     import soc_npcs
@@ -6184,7 +6341,7 @@ def test_jingle_with_its_line_in_either_order() -> None:
 
 
 def test_event_commands_built_with_ff1_prs_own() -> None:
-    """C41: a delay waits, the item pose is the raised hand, the jingle plays with its line,
+    """A delay waits, the item pose is the raised hand, the jingle plays with its line,
     a warp effect plays FF1 PR's warp before the map change."""
     import soc_event_kinds
     import soc_npcs
@@ -6219,7 +6376,7 @@ def test_event_commands_built_with_ff1_prs_own() -> None:
     # not flipped ([1, 0] flipped it), and the script goes on at once
     assert pose["operands"]["iValues"][:2] == [0, -1]
     assert "PlayBGM" not in names and tr.skipped == []
-    # C138, 0x234B: the stand-in taken away by the leader's member number (remove_npc 0 mode 1)
+    # 0x234B: the stand-in taken away by the leader's member number (remove_npc 0 mode 1)
     # after show_leader True ends the pose too, and never hides the talker (here NPC 0)
     by_member = [
         *pose_commands[:5],
@@ -6250,7 +6407,7 @@ def test_event_commands_built_with_ff1_prs_own() -> None:
 
 
 def test_the_surface_circle_fades_the_music_and_sounds_before_its_flashes() -> None:
-    """C134 (0x13CC): the music fades over 16 steps of 10 frames, 20 frames, the teleport sound,
+    """0x13CC: the music fades over 16 steps of 10 frames, 20 frames, the teleport sound,
     the white flashes, then the effect, which (mode 3) has no sound of its own."""
     import soc_event_kinds
     import soc_npcs
@@ -6391,7 +6548,7 @@ def test_prompt_modes_are_followed_through_a_script_and_counted() -> None:
 def test_event_comparison_excuses_only_the_guarded_chests_two_commands(
     tmp_path: Path,
 ) -> None:
-    """S7: FF1 PR's chest plays its own sound and opens its lid for 0x2421; the lock's sound of that
+    """FF1 PR's chest plays its own sound and opens its lid for 0x2421; the lock's sound of that
     event, a second chest sound, and the same omission in another event are still reported."""
     import soc_event_cmp
 
@@ -6531,7 +6688,7 @@ _POLL += [
 def test_event_audit_marks_puppets_without_a_local_but_not_pr_own_copies(
     tmp_path: Path,
 ) -> None:
-    """A24's mark i: a built script running puppets with no script-local; FF1 PR's own script
+    """A built script running puppets with no script-local; FF1 PR's own script
     copied whole (it keeps its Name) and a script with its local are not marked."""
     import soc_event_audit
 
@@ -6571,7 +6728,7 @@ def test_event_audit_keeps_the_field_filter_apart_from_the_screens_fade(
 
 
 def test_a_script_running_puppets_declares_a_local_and_others_none() -> None:
-    """A24: FF1 PR's warp (sc_war_30071_2) declares one script-local; the same script built with
+    """FF1 PR's warp (sc_war_30071_2) declares one script-local; the same script built with
     none stalls at ExecPuppet in the game. Warp pads, balloons, inns: any SetPuppet/ExecPuppet."""
     import soc_event_kinds
     import soc_events
@@ -6678,7 +6835,7 @@ def test_event_audit_lists_scripts_that_can_hang(
 
 
 def test_event_audit_lists_operand_layouts_ff1_pr_never_uses() -> None:
-    """C7: the built MsgFunfare had its song in operand 0, FF1 PR's own 19 in operand 2; nothing compared
+    """The built MsgFunfare had its song in operand 0, FF1 PR's own 19 in operand 2; nothing compared
     operand slots. The planted one is listed (+i0 -i2, unexplained); the fixed one and a copy of FF1 PR's
     own script (it keeps its Name) are not."""
     import soc_event_audit_data
@@ -6772,7 +6929,7 @@ def test_a_fade_is_ff1_prs_fade_with_dawn_of_souls_length(
 
 
 def test_dancers_warps_are_warp_scripts_on_the_route() -> None:
-    """C53: 0x99's warp (effect, wait, a load_map by the route flags) is FF1 PR's warp tile whose
+    """0x99's warp (effect, wait, a load_map by the route flags) is FF1 PR's warp tile whose
     arrival follows the route flag, not a door."""
     import soc_dungeon
 
@@ -6812,7 +6969,7 @@ def test_dancers_warps_are_warp_scripts_on_the_route() -> None:
 
 
 def test_the_balloon_stands_half_a_cell_right_and_before_the_leader() -> None:
-    """C145: 0x23's own bytes put it 8 px right and 16 up; the 16 are SetPos's cell above."""
+    """0x23's own bytes put it 8 px right and 16 up; the 16 are SetPos's cell above."""
     import soc_event_kinds
 
     c = {"op": "unknown_23", "bytes": [255, 254, 8, 0, 240, 255, 180, 0, 136, 1]}
@@ -6823,7 +6980,7 @@ def test_the_balloon_stands_half_a_cell_right_and_before_the_leader() -> None:
 
 
 def test_a_balloon_goes_over_its_npc_until_the_line() -> None:
-    """C41: 0x23 with byte 3 0xFE puts Dawn of Souls' "!" over the NPC whose event runs and takes
+    """0x23 with byte 3 0xFE puts Dawn of Souls' "!" over the NPC whose event runs and takes
     it away before the line; the placeholder becomes that NPC's entity."""
     import soc_event_kinds
     import soc_npcs
@@ -6859,7 +7016,7 @@ def test_a_balloon_goes_over_its_npc_until_the_line() -> None:
 
 
 def test_the_giants_ruby_is_put_on_the_leader_and_drifts_by_its_shifts() -> None:
-    """C41, 0x2362: add_npc of sprite 0x58 on the leader's stand-in, shifted (+1, -1) px every 4
+    """0x2362: add_npc of sprite 0x58 on the leader's stand-in, shifted (+1, -1) px every 4
     frames 8 times, then removed: SetPos onto the leader and away, the shifts as the plugin's path
     (y up), the comparison counting none of them left out."""
     import soc_event_cmp
@@ -6902,7 +7059,7 @@ def test_the_giants_ruby_is_put_on_the_leader_and_drifts_by_its_shifts() -> None
 
 
 def test_the_finder_bows_the_head_before_the_item_is_held_up() -> None:
-    """C132, 0x2370: the stand-in's frame 16 is the leader looking down with the eyes shut (seen in
+    """0x2370: the stand-in's frame 16 is the leader looking down with the eyes shut (seen in
     BizHawk): FF1 PR's own look_down on the leader, over when frame 0 comes, then the item pose."""
     import soc_npcs
 
@@ -6939,7 +7096,7 @@ def test_the_finder_bows_the_head_before_the_item_is_held_up() -> None:
 def test_a_party_pose_has_a_clip_and_does_not_wait(
     name: str, times: int, fault: str | None
 ) -> None:
-    """C105, C132: a name no clip or Animations entry defines shows nothing, and a pose that waits for
+    """A name no clip or Animations entry defines shows nothing, and a pose that waits for
     its end holds the event for good once the next one replaces it (973, 2026-12-21)."""
     import soc_events
 
@@ -6973,7 +7130,7 @@ def test_a_party_pose_has_a_clip_and_does_not_wait(
 def test_a_part_is_handed_over_by_the_leaders_facing(
     facing: int, anims: list[str]
 ) -> None:
-    """C131, 0x236E: 0x61 picks the stand-in's frame by the leader's facing (29 up, 34 right, 30
+    """0x236E: 0x61 picks the stand-in's frame by the leader's facing (29 up, 34 right, 30
     left, 27 down), as FF1 PR's BranchByPlayerDirection (up, right, down, left) does; a leader who
     faces the robot above keeps its back turned to the end. Run by following the script."""
     import soc_npcs
@@ -7091,7 +7248,7 @@ def test_only_a_jingle_pauses_the_music(sound: int, played: str, pauses: bool) -
 def test_an_event_waits_for_the_rest_of_dawn_of_souls_effect(
     between: list[tuple[str, dict[str, Any]]], sound: int, seconds: float
 ) -> None:
-    """C41: not for FF1 PR's own sound, whose length is its own."""
+    """Not for FF1 PR's own sound, whose length is its own."""
     import soc_npcs
 
     event = [
@@ -7114,7 +7271,7 @@ def test_an_event_waits_for_the_rest_of_dawn_of_souls_effect(
 
 @pytest.mark.parametrize("sound", [0x92, 0x21])  # an effect; a jingle
 def test_an_event_holds_until_the_music_has_faded(sound: int) -> None:
-    """C161: Toy Town's white (0x23C2: fade 5, white 8 frames, wait 6) lasts the music's 64 frames, also
+    """Toy Town's white (0x23C2: fade 5, white 8 frames, wait 6) lasts the music's 64 frames, also
     where the effect plays over the music, and the comparison misses the wait when it is lost."""
     import soc_event_cmp
     import soc_npcs
@@ -7179,7 +7336,7 @@ def test_a_wait_that_does_not_hold_leaves_the_effect_sounding() -> None:
 
 
 def test_a_sound_kept_in_a_slot_nobody_declares_is_refused() -> None:
-    """C41: the script would stop at that PlaySE and the event never end."""
+    """The script would stop at that PlaySE and the event never end."""
     import soc_events
 
     m = soc_events.mnemonic
@@ -7190,7 +7347,7 @@ def test_a_sound_kept_in_a_slot_nobody_declares_is_refused() -> None:
 
 
 def test_the_inns_scene_keeps_dawn_of_souls_clock() -> None:
-    """C88: walks at the speeds' own frames a cell, the hop at 4 pixels a frame; a wait beside a walk
+    """Walks at the speeds' own frames a cell, the hop at 4 pixels a frame; a wait beside a walk
     takes only what the walk leaves, the dark is full before the light comes back, and the tune
     has ended before the map's music does come back."""
     import soc_inn_scene
@@ -7256,7 +7413,7 @@ def test_an_inn_whose_jingle_lost_its_pause_is_reported() -> None:
 
 
 def test_a_lost_souls_flicker_is_its_loops_unrolled_as_hide_and_show() -> None:
-    """C87: 0x19 Loop runs its body ``count`` times (handler 0x0805D238); the beaten soul's
+    """0x19 Loop runs its body ``count`` times (handler 0x0805D238); the beaten soul's
     0x89/0x88 inside it hide and show the event's own NPC. The loop is unrolled, each turn its
     Hide, Wait, Show, Wait, and the comparison counts each Call into the shared blocks."""
     import soc_event_cmp
@@ -7352,7 +7509,7 @@ def test_a_talkers_pose_is_ff1_prs_look_at(command: dict[str, Any], look: int) -
 
 
 def test_the_giants_scene_poses_after_his_line_and_steps_with_the_sound() -> None:
-    """C130, 0x2362: the stand-in's item frame (34) comes after the first line, so FF1 PR's pose
+    """0x2362: the stand-in's item frame (34) comes after the first line, so FF1 PR's pose
     does; its facing frames end the pose and turn the leader; each step's footstep (4 frames in,
     before the 0x04 that waits for the walk) runs beside the Move, not after it."""
     import soc_npcs
@@ -7375,7 +7532,7 @@ def test_the_giants_scene_poses_after_his_line_and_steps_with_the_sound() -> Non
         {"at": 36, "op": "set_npc_frame", "npc": 32, "frame": 0},
         *step,
         {"at": 68, "op": "remove_npc", "npc": 0, "mode": 0},
-        # C138: the leader shown again and his stand-in taken away by his member number
+        # the leader shown again and his stand-in taken away by his member number
         {"at": 72, "op": "show_leader", "visible": True},
         {"at": 76, "op": "remove_npc", "npc": 0, "mode": 1},
         {"at": 80, "op": "end"},
@@ -7431,7 +7588,7 @@ def test_the_giants_scene_poses_after_his_line_and_steps_with_the_sound() -> Non
 
 
 def test_start_up_poses_by_path_and_built_into_npcs() -> None:
-    """C89: a start-up's poses walked on every path; the fixed facing ones become the NPC's direction
+    """A start-up's poses walked on every path; the fixed facing ones become the NPC's direction
     (still for a held frame), a pose behind a flag and an action frame are left alone."""
     import soc_npcs
     import soc_poses
@@ -7495,7 +7652,7 @@ def test_start_up_poses_by_path_and_built_into_npcs() -> None:
         (soc_npcs.FACING[0], 2, 3),  # action frame: unchanged
         (soc_npcs.FACING[1], 2, 4),  # state 1: up, still stepping
     ]
-    # C170: only a held one keeps its facing when spoken to
+    # only a held one keeps its facing when spoken to
     template = {"properties": [{"name": "eye_contact", "type": "bool", "value": True}]}
     placed = [
         soc_npcs.place(template, t.x, t.y, 1, soc_npcs.npc_values(t), "") for t in posed
@@ -7538,7 +7695,7 @@ def test_start_up_poses_by_path_and_built_into_npcs() -> None:
 
 
 def test_a_walkers_copy_faces_as_the_start_up_places_it() -> None:
-    """C109: 0xAC's start-up places the elder (place_npc, routine 0x0805E83C) at his walk's end with
+    """0xAC's start-up places the elder (place_npc, routine 0x0805E83C) at his walk's end with
     direction 2, the state routine's state 2 (sprite 0x88: frames 4-5, right); direction 0 keeps the
     facing; a place_npc elsewhere is not the copy's."""
     import soc_dungeon
@@ -7625,7 +7782,7 @@ def test_a_floor_drawn_whole_from_the_rom(
 
 
 def test_the_waters_shade_darkens_ff1_prs_water() -> None:
-    """C55: along the banks the original's darker blue is a shadow on FF1 PR's water, not a bright line;
+    """Along the banks the original's darker blue is a shadow on FF1 PR's water, not a bright line;
     the water it encloses is open too, a highlight of the same colour elsewhere is not."""
     from PIL import Image
 
@@ -7669,7 +7826,7 @@ def test_the_waters_shade_darkens_ff1_prs_water() -> None:
 
 
 def test_some_cells_of_a_floor_take_the_originals_tiles_and_their_animations() -> None:
-    """C81: the desert's pond moves as the original's; the cells beside it keep FF1 PR's."""
+    """The desert's pond moves as the original's; the cells beside it keep FF1 PR's."""
     from PIL import Image
 
     gba = {
@@ -7696,7 +7853,7 @@ def test_some_cells_of_a_floor_take_the_originals_tiles_and_their_animations() -
 
 
 def test_a_rom_floor_with_rooms_shows_the_outside_view_in_the_corridor() -> None:
-    """C148: FF1 PR shows UpperLayer and CeilLayer while the party walks the corridor and hides them
+    """FF1 PR shows UpperLayer and CeilLayer while the party walks the corridor and hides them
     inside a room, as its own dungeon maps are built."""
     views = {
         "outside_background": [0, 1],
@@ -7731,7 +7888,7 @@ def test_a_rom_floor_with_rooms_shows_the_outside_view_in_the_corridor() -> None
 
 
 def test_a_house_door_of_a_rom_floor_is_drawn_shut(tmp_path: Path) -> None:
-    """C143: Dawn of Souls' code lays the shut door of the door's style over the tile's open doorway.
+    """Dawn of Souls' code lays the shut door of the door's style over the tile's open doorway.
     A dungeon's room door is shut, then open, in both its views, for its door object to play;
     an extract without the pictures is refused."""
     from PIL import Image
@@ -7794,7 +7951,7 @@ def test_a_lone_glint_in_the_shore_water_is_cut_with_it() -> None:
 
 
 def test_a_sky_floor_refuses_an_extract_without_its_see_through_atlas() -> None:
-    """C93: 0xA9 and 0xC6 are drawn from tilesets/sky/; an extract made before it is refused."""
+    """0xA9 and 0xC6 are drawn from tilesets/sky/; an extract made before it is refused."""
     floor = soc_romfloor.RomFloor(sky=True)
     assert soc_romfloor.atlas_folder({"sky": "sky"}, floor) == "sky"
     assert soc_romfloor.atlas_folder({}, soc_romfloor.RomFloor()) == ""
@@ -7919,7 +8076,7 @@ def test_soul_of_chaos_maps_keep_exits_return_points(
 def test_a_beaten_bosss_seal_bars_its_door_from_the_room_and_the_corridor(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # C84: FF1 PR collides an object only with a walker on its own layer; inside the room the
+    # FF1 PR collides an object only with a walker on its own layer; inside the room the
     # party reaches the door on the bottom layer, from the corridor on the upper one
     from types import SimpleNamespace
 
@@ -7957,7 +8114,7 @@ def test_a_beaten_bosss_seal_bars_its_door_from_the_room_and_the_corridor(
     }
     ids = [o["id"] for lay in seal["layers"] for o in lay["objects"]]
     assert len(set(ids)) == 2
-    # C133: the after-battle script's hiding block names the orb the map just numbered
+    # the after-battle script's hiding block names the orb the map just numbered
     assert hide["Mnemonics"][0]["operands"]["iValues"][1] == 40
 
 
@@ -8060,28 +8217,187 @@ def test_pr_shows_lists_ff1_prs_own_turns_hops_raised_arms_and_chests(
     assert "hop" not in shows.mnemonics  # Jump is a script goto, not a hop
 
 
-def test_a_monster_image_adds_no_shadow_of_its_own(tmp_path: Path) -> None:
-    """The ROM's sprite carries its shadow."""
+def _monster_files(folder: Path, size: tuple[int, int]) -> tuple[Path, Path]:
+    """A ROM picture, red with a green first column over a shadow of two rows, and the same without the shadow."""
+    bare = Image.new("RGBA", size)
+    bare.paste((200, 0, 0, 255), (0, 0, size[0] - 8, size[1] - 2))
+    bare.paste((0, 200, 0, 255), (0, 0, 1, size[1] - 2))
+    whole = Image.new("RGBA", size)
+    whole.paste((33, 33, 33, 255), (0, size[1] - 2, size[0], size[1]))
+    whole.paste(bare, (0, 0), bare)
+    whole.save(folder / "whole.png")
+    bare.save(folder / "bare.png")
+    return folder / "whole.png", folder / "bare.png"
+
+
+def test_a_monsters_shadow_is_a_picture_of_its_own_as_the_games_are(
+    tmp_path: Path,
+) -> None:
+    """The game draws that one see-through, and only that one."""
+    import soc_monsters
+
+    whole, bare = _monster_files(tmp_path, (48, 32))
+    shown, shadow, _ = soc_monsters.pictures(0x90, whole, bare)
+    mod = soc_build.ModWriter(tmp_path / "out")
+    soc_monsters.add_image(mod, "mn_ff1_s144", shown, shadow)
+    mod.finish()
+    files = {p.stem: Image.open(p) for p in (tmp_path / "out").rglob("*.png")}
+    body = files["MN_FF1_S144_C00"]
+    assert body.tobytes() == Image.open(bare).tobytes()
+    ground = files["MN_FF1_S144_Shadow"]
+    assert ground.size == (48, 32) and ground.getbbox() == (0, 30, 48, 32)
+    assert ground.crop((0, 30, 48, 32)).getcolors() == [(96, (24, 24, 24, 255))]
+
+
+def test_the_cut_off_monster_begins_a_column_before_the_screen(tmp_path: Path) -> None:
+    """Its first column twice, its middle where it was: the shake shows no ground beside it."""
+    import soc_monsters
+
+    whole, bare = _monster_files(tmp_path, (48, 32))
+    for picture, had in zip(soc_monsters.pictures(0x8F, whole, bare), (bare, whole)):
+        assert picture.size == (50, 32)
+        assert picture.crop((49, 0, 50, 32)).getbbox() is None
+        first = picture.crop((0, 0, 1, 32)).tobytes()
+        assert first == picture.crop((1, 0, 2, 32)).tobytes()
+        inner = picture.crop((1, 0, 49, 32)).getchannel("A").getbbox()
+        rows = (30, 32) if had == whole else (0, 30)
+        assert inner is not None and (inner[1], inner[3]) == rows
+
+
+@pytest.mark.parametrize(
+    ("top", "feet", "shadow", "stands", "bottom"),
+    [
+        (
+            9,
+            107,
+            107,
+            115,
+            115,
+        ),  # its feet where FF1 PR's own largest bosses have theirs
+        (9, 88, 101, 107, 120),  # one that floats: its shadow on the ground
+        (0, 101, 101, 101, 101),  # one that hangs from above
+        (3, 118, 118, 118, 118),  # already lower
+    ],
+)
+def test_a_boss_stands_where_the_games_own_largest_stand(
+    top: int, feet: int, shadow: int, stands: int, bottom: int
+) -> None:
     import soc_monsters
     from PIL import Image
 
-    Image.new("RGBA", (48, 32), (200, 0, 0, 255)).save(tmp_path / "m.png")
-    put: dict[str, bytes] = {}
+    bare = Image.new("RGBA", soc_monsters.BOSS_CANVAS)
+    bare.paste((200, 0, 0, 255), (30, top, 80, feet))
+    whole = Image.new("RGBA", soc_monsters.BOSS_CANVAS)
+    whole.paste((9, 9, 9, 255), (30, top, 80, shadow))
+    whole.paste(bare, (0, 0), bare)
+    stood = soc_monsters.stood(whole, soc_monsters.lowered_by(whole, bare))
+    body = stood.getchannel("R").point(lambda red: 255 * (red > 100)).getbbox()
+    assert body == (30, stands - (feet - top), 80, stands)
+    assert stood.size == soc_monsters.BOSS_CANVAS
+    left, _, right, low = stood.getchannel("A").getbbox() or (0, 0, 0, 0)
+    assert (left, right, low) == (30, 80, bottom)
 
-    class Mod:
-        def put_bytes(
-            self, group: str, asset: str, ext: str, data: bytes, name: str
-        ) -> None:
-            put[asset.rsplit("_", 1)[1]] = data
 
-        def put(self, *args: Any) -> None:
-            pass
+@pytest.mark.parametrize(
+    ("monster", "size", "box", "down", "cursor"),
+    [
+        (0x90, (32, 32), (0, 0, 32, 32), 0, ("0", "0")),  # fills it: as FF1 PR's own
+        (0x90, (48, 48), (7, 0, 48, 48), 0, ("35", "0")),  # 5 for each empty column
+        (0x81, (112, 120), (30, 60, 80, 110), 6, ("150", "-155")),  # low in its picture
+        (0x8F, (114, 120), (0, 5, 102, 109), 6, ("545", "-60")),  # before its nose
+        (146, (48, 48), (1, 1, 47, 48), 0, ("90", "10")),  # where the game has it
+        (159, (48, 48), (1, 1, 38, 42), 0, ("0", "0")),  # the same, in a wider picture
+    ],
+)
+def test_the_hand_points_at_the_monster_and_not_at_its_empty_columns(
+    monster: int,
+    size: tuple[int, int],
+    box: tuple[int, int, int, int],
+    down: int,
+    cursor: tuple[str, str],
+) -> None:
+    import soc_hand
 
-    soc_monsters.add_image(Mod(), tmp_path / "m.png", "mn_ff1_s128")  # type: ignore[arg-type]
-    pictures = {k: Image.open(io.BytesIO(v)) for k, v in put.items()}
-    assert pictures["C00"].getchannel("A").getextrema() == (255, 255)
-    assert pictures["Shadow"].size == (48, 32)
-    assert pictures["Shadow"].getchannel("A").getextrema() == (0, 0)
+    bare = Image.new("RGBA", size)
+    left, top, right, low = box
+    bare.paste((200, 0, 0, 255), (left, top + down, right, low + down))
+    bare.putpixel((0, top + down), (200, 0, 0, 255))  # not at the fingertip's height
+    names = ("cursor_x_position", "cursor_y_position")
+    games = {48: dict(zip(names, ("95", "10"))), 20: dict.fromkeys(names, "0")}
+    got = soc_hand.cursor(monster, bare, down, games)
+    assert (got["cursor_x_position"], got["cursor_y_position"]) == cursor
+
+
+def test_what_the_plugin_is_told_for_other_mods_pictures(tmp_path: Path) -> None:
+    import soc_monsters
+    import soc_packs
+
+    mod = soc_build.ModWriter(tmp_path / "out")
+    small, large = Image.new("RGBA", (32, 32)), Image.new("RGBA", (114, 120))
+    small.putpixel((3, 3), (24, 24, 24, 255))
+    shown = [
+        soc_monsters.add_image(mod, group, picture, picture)
+        for group, picture in (("mn_a", small), ("mn_b", small), ("mn_c", large))
+    ]
+    soc_packs.write_pictures(mod, shown)
+    told = json.loads(mod.extra_files["packs/pictures.json"])
+    assert [t["empty"] for t in told] == [
+        "packs/no-shadow/32x32.png",
+        "packs/no-shadow/32x32.png",
+        "packs/no-shadow/114x120.png",
+    ]
+    assert told[0]["body"].endswith("/MN_A/MN_A_C00")
+    import io
+
+    empty = Image.open(io.BytesIO(mod.extra_files[told[0]["empty"]]))
+    assert empty.size == small.size and empty.getbbox() is None
+
+    header = ["id", "monster1", "monster1_x_position", "monster2"]
+    header += ["monster2_x_position", *(f"monster{n}" for n in range(3, 10))]
+    rows = [["5", "1", "0", "20143", "-26"] + ["0"] * 7]
+    rows.append(["6", "1", "0", "2", "3"] + ["0"] * 7)
+    soc_packs.write_edge(mod, header, rows, 20143, "mn_c", "a/MN_C", 112)
+    edge = json.loads(mod.extra_files["packs/edge.json"])
+    assert edge["lines"] == [",".join(rows[0])]
+    moved = mod.extra_files[soc_packs.EDGE_TABLE].splitlines()
+    assert moved == [",".join(header), edge["lines"][0].replace("-26", "-27")]
+    assert soc_packs.EDGE_TABLE == f"packs/edge/{edge['table']}"
+
+
+def test_what_the_plugin_is_told_of_a_big_boss_for_another_mods_picture(
+    tmp_path: Path,
+) -> None:
+    import soc_monsters
+    import soc_packs
+
+    mod = soc_build.ModWriter(tmp_path / "out")
+    red = (200, 0, 0, 255)
+    whole, body, shadow = (Image.new("RGBA", (112, 120)) for _ in range(3))
+    whole.paste(red, (10, 0, 60, 90))
+    body.paste(red, (10, 0, 60, 90))
+    shadow.paste(red, (10, 85, 60, 94))
+    row = {"cursor_x_position": "50", "cursor_y_position": "20"}
+    shown = soc_packs.Shown("g", "a/G_C00", "1", "a/G_Shadow", "2", "none.png")
+    boss = soc_monsters.boss(20128, 0x80, row, shown, whole, body, shadow)
+    header = ["id"]
+    for n in range(1, 10):
+        header += [f"monster{n}", f"monster{n}_x_position", f"monster{n}_y_position"]
+    rows = [["5", "7", "1", "2", "20128", "45", "-20", *["0"] * 21]]
+    soc_packs.write_stands(mod, [boss], header, rows)
+    told = json.loads(mod.extra_files["packs/stands.json"])["bosses"]
+    assert [(t["hangs"], t["front"], t["free"], t["hand"]) for t in told] == [
+        (True, False, 26, [50, 20])
+    ]
+    assert told[0]["places"] == [[5, 2, 45, -20]]
+
+
+def test_the_hand_is_turned_at_the_train_alone() -> None:
+    import soc_hand
+
+    row = {"cursor_x_position": "545", "cursor_y_position": "-60"}
+    other = dict.fromkeys(row, "0")
+    told = soc_hand.turned({0x8F: row, 0x90: other}, {0x8F: 20143, 0x90: 20144})
+    assert told == {20143: [545, -60]}
 
 
 def test_a_monsters_thumbnail_is_its_picture_cut_and_three_times_as_large() -> None:
@@ -8596,7 +8912,7 @@ def _fiend_scene() -> list[dict[str, Any]]:
 
 
 def test_a_fiends_scene_plays_at_the_entrance_and_comes_back() -> None:
-    """A61, C235: the ground shakes, the witness hops with the second tremor, the statue flickers and
+    """The ground shakes, the witness hops with the second tremor, the statue flickers and
     goes under the light."""
     import soc_event_kinds
     import soc_fiends

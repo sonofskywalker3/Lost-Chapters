@@ -12,7 +12,7 @@ repaint of is drawn with FF1 PR's picture; only art it lacks comes from the ROM)
   it differs (Whisperwind's mouth over the river, the peers' over grass), the bottom must be a
   see-through tile, so that FF1 PR's own water shows under the picture.
 - **no peers**: the door's art is the ROM's own (Lifespring's bubble); its picture must be a tile the
-  base world never uses (the pasted art, compared pixel by pixel by the C29/C90 check).
+  base world never uses (the pasted art, compared pixel by pixel elsewhere).
 - **everything else**: every other cell of the tilemap, attribute and transportation layers identical
   to FF1 PR's base world.
 - **See Map's three copies of the world** (``soc_see_map``): the built world's tiles at the doors, on its

@@ -28,7 +28,7 @@ internal static class ModStorage
     // ---- RepairBase: the one block that writes FF1 PR's own state ----
     // It only puts back the PLAYER'S OWN values in a save that an older build of this mod changed:
     // Migration.cs (treasure 513-520 from their story flags, the flag layout before 2026-11-30) and
-    // Vehicles.cs (the ship and airship release flags kept aside by a small-world stay saved before S4).
+    // Vehicles.cs (the ship and airship release flags kept aside by a small-world stay saved by a build before 2026-12-01).
     // Nothing else may call it; the guard test names the callers.
     internal static void RepairBase(DataStorage storage, DataStorage.Category category, int index, int value, string why)
     {

@@ -3,8 +3,7 @@
 Eleven abilities (the guest bosses' Scorch, Ray, Excalipur, Wind Slash, Wave Cannon, Tidal Wave,
 Wormhole, Comet, Snort, Acid Rain, and Scarmiglione's Thunder) have no PR row. Each becomes a copy
 of the closest base ability the PR has (the same kind of effect, targets, status and element,
-preferring a monster skill to a spell), with the GBA's power, the attack art of the GBA ability it
-shares its own art with (FF1's art: the GBA draws them with FF1's), and its GBA name. Base monster
+preferring a monster skill to a spell), with the GBA's power, its picture (``art``) and its GBA name. Base monster
 skills carry the GBA's numbers unchanged (Blaze 96, Tsunami 64...), so a copied row with the GBA's
 power hits as the GBA's does. Excalipur's fixed 1 damage has no FF1 function: it is a damage row
 of power 1 whose result the plugin sets to 1 (abilities.json).
@@ -18,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import soc_hits
 import soc_ids
 from soc_build import MASTER_DIR, ModWriter, add_rows, add_text
 
@@ -29,6 +29,23 @@ POWER = "standard_value"
 ART = "battle_effect_asset_id"
 HIT_RATE = "adding_hit_rate"
 ATTRIBUTE = "attribute_id"
+# GBA ability -> the PR effect that draws what the GBA draws, both seen in battle. Sharing a picture sheet
+# says too little for these: the GBA moves other parts of it in another way (Comet's sheet is Sleep's, Acid Rain's
+# the Gazes'), or no base ability has the sheet.
+DRAWN_AS = {
+    94: "ef_ff0_hitslashllwhite",  # Excalipur: one long white slash, as FF1 PR draws Excalibur's
+    95: "ef_ff1_hitwindslash",  # Wind Slash: white crescents of wind
+    96: "ef_ff1_hitbeam",  # Wave Cannon: a beam at each of the party in turn
+    97: "ef_ff0_tsunami",  # Tidal Wave: the sea over the whole party
+    99: "ef_ff0_firaga",  # Comet: balls of fire that burst on one
+}
+# and those that are an effect of FF1 PR's with a change of the mod's own (soc_hits): its row
+DRAWN_ANEW = {
+    92: soc_hits.SCORCH,
+    93: soc_hits.RAY,
+    98: soc_hits.WORMHOLE,
+    101: soc_hits.ACID_RAIN,
+}
 
 
 def _rows(path: Path) -> tuple[list[str], list[dict[str, str]]]:
@@ -65,11 +82,19 @@ def model(game: Any, spell: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def art(
-    game: Any, spell: dict[str, Any], rows: dict[str, dict[str, str]]
+    game: Any,
+    spell: dict[str, Any],
+    rows: dict[str, dict[str, str]],
+    effects: dict[str, str],
 ) -> str | None:
-    """The PR attack art of the first base ability the GBA draws ``spell`` like."""
+    """The PR effect the GBA's picture of ``spell`` was seen to be (``DRAWN_AS``; ``effects``: asset name -> id), else
+    that of the first base ability with the same picture sheet; None: the model's own."""
     import soc_monsters
 
+    if spell["id"] in DRAWN_ANEW:
+        return DRAWN_ANEW[spell["id"]]
+    if spell["id"] in DRAWN_AS:
+        return effects[DRAWN_AS[spell["id"]]]
     for other in spell["animation"].get("same_art_as", []):
         pr = soc_monsters.pr_ability(game, game.spells[other])
         if pr is not None and pr in rows:
@@ -129,6 +154,8 @@ def add_all(game: Any, export: Path, mod: ModWriter) -> dict[int, str]:
     header, base_rows = _rows(export / MASTER_DIR / "ability.csv")
     content_header, _ = _rows(export / MASTER_DIR / "content.csv")
     by_id = {r["id"]: r for r in base_rows}
+    _, effect_rows = _rows(export / MASTER_DIR / "battle_effect_asset.csv")
+    effects = {r["asset_name"]: r["id"] for r in effect_rows}
     attributes = element_attributes(game, by_id)
     rows, content_rows, text = [], [], {}
     fixed: dict[str, int] = {}  # ability id -> its fixed damage (Excalipur: 1)
@@ -145,13 +172,10 @@ def add_all(game: Any, export: Path, mod: ModWriter) -> dict[int, str]:
             base,
             spell,
             new_id,
-            art(game, spell, by_id),
+            art(game, spell, by_id, effects),
             attributes.get(tuple(spell["element"])),
         )
         rows.append([row[h] for h in header])
-        by_id[row["id"]] = (
-            row  # a later one may be drawn like it (Tidal Wave: Wind Slash)
-        )
         content = dict.fromkeys(content_header, "None")
         content.update(
             id=str(new_id),  # an ability and its content row have the same number

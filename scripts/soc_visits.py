@@ -18,6 +18,7 @@ from typing import Any
 import soc_content
 import soc_flags
 import soc_floor
+import soc_mends
 
 VISITS_FILE = "visits.json"  # read by plugins/SoulOfChaos/Visits.cs
 
@@ -180,6 +181,8 @@ def visits(
                     and p.chest_art
                 ],
                 "maps": maps,
+                # the orders in which two floors change maps, a mend of the original's (soc_mends)
+                "order_swaps": soc_mends.order_swaps(d.index),
             }
         )
     return {

@@ -23,11 +23,13 @@ from __future__ import annotations
 import struct
 import sys
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import soc_floor_cmp
+import soc_sweep_maps as walked
 import soc_tally
 from legacy.common.binary import Rom
 from legacy.ff1.regions import open_rom
@@ -47,6 +49,7 @@ TILE = 16
 WALKED = ("GroundObject", "BottomObject", "UpperObject")  # the layers people walk on
 LIGHT = 151  # FF1 PR's sunbeam, in its own chapel: no person
 CHEST = 0xC7  # the ROM's chest that is a person: built as a chest (soc_startup_cmp)
+MAP_IDS = 780  # FF1 PR's id of the ROM's map 0
 BOX = 7  # npc_update's action: kept to a box
 BEAT = "unknown_73"  # npc, way, box: walks to and fro in a row (2), a column (3), or round it
 POSED = "set_npc_frame"
@@ -61,6 +64,13 @@ PR_STEP = (
 )
 SPEED_IDS = {1: 1, 2: 2, 4: 4, 8: 8}  # move_speed_id -> times as slow as the player
 EVEN = 0.01
+DOOR_TILES = range(2, 16)  # nobody wanders onto these (ROM 0x08057E3A)
+# stairs, hidden ones too: nobody's here (the pack's own choice)
+NEXT_FLOOR = "next_floor"
+OBJECTS_STOP = (
+    0x87  # from this map on, nor onto a thing of the map's list (ROM 0x08057E1E)
+)
+NAMED = 5  # cells named in a fault
 
 
 @dataclass(frozen=True)
@@ -169,7 +179,8 @@ def built_people(built: BuiltMap) -> Iterator[Built]:
 class Check:
     def __init__(self, mod: Path, gba: Path, rom: Path, export: Path) -> None:
         self.tally = Tally(
-            *("people", "looks", "facings", "walks", "bosses in the way"),
+            *("people", "looks", "facings", "walks", "where they get to"),
+            "bosses in the way",
             *("doors by layer", "arrivals"),
         )
         self.mod, self.floors = mod, Floors(mod, gba)
@@ -177,6 +188,7 @@ class Check:
         self.steps, self.rests = pace_tables(open_rom(rom))
         self.grounds: dict[int, dict[tuple[int, Path], Box]] = {}
         self.paces = soc_tally.told(mod, "walkers.json")
+        self.walked = {m.id - MAP_IDS: m for m in walked.load_mod(mod)}
 
     def everybody(self, number: int) -> None:
         m, built = self.floors.maps[number], self.floors.built[number]
@@ -232,7 +244,7 @@ class Check:
         way = WANDERS if p.beat is None else WALKS_ROUTE
         if not tally.hold("walks", at, v["move_type"], way, "walks about"):
             return
-        paces = self.paces.get(str(number + 780), {}).get("npcs", {})
+        paces = self.paces.get(str(number + MAP_IDS), {}).get("npcs", {})
         slower, rest = paces.get(str(v["entity_id"]), (1.0, -1.0))
         frames = SPEED_IDS.get(v["move_speed_id"], 0) * slower * PLAYER_STEP
         tally.hold("walks", at, frames, self.steps[p.speed], "frames a step")
@@ -245,6 +257,42 @@ class Check:
             whole = (0, 0, m["width"] - 1, m["height"] - 1)
             box = self._ground(number, one)
             tally.hold("walks", at, box, _with(p.box or whole, p.cell), "keeps to")
+            if way == WANDERS:
+                self._reach(at, number, one, box)
+
+    def _reach(self, at: str, number: int, one: Built, box: Box) -> None:
+        """Every cell somebody who wanders can come to: over the ROM's edges, and over the built map's collision
+        and the cells the plugin keeps people off (walkers.json)."""
+        m, built = self.floors.maps[number], self.walked[number]
+        told = self.paces.get(str(number + MAP_IDS), {})
+        w = m["width"]
+        doors = {(i % w, i // w) for i, t in enumerate(m["tiles"]) if t in DOOR_TILES}
+        doors |= {(t["x"], t["y"]) for t in m["triggers"] if t["kind"] == NEXT_FLOOR}
+        if number >= OBJECTS_STOP:
+            doors |= {(t["x"], t["y"]) for t in m["triggers"] if t["type"] == "object"}
+        kept = {tuple(c) for c in [*told.get("closed", []), *told.get("shut", [])]}
+        layer = next(
+            (t.layer for t in built.things if t.entity == one.values["entity_id"]), ""
+        )
+
+        def in_box(cell: Cell) -> bool:
+            return box[0] <= cell[0] <= box[2] and box[1] <= cell[1] <= box[3]
+
+        def rom(cell: Cell, side: str) -> bool:
+            return soc_floor_cmp.rom_crosses(m, cell, side)
+
+        def ours(cell: Cell, side: str) -> bool:
+            return walked.can_cross(built, (layer, cell), side)
+
+        want = _flood(one.cell, rom, lambda c: in_box(c) and c not in doors)
+        got = _flood(one.cell, ours, lambda c: in_box(c) and c not in kept)
+        self.tally.compared["where they get to"] += 1
+        for cells, what in (
+            (got - want, "comes to cells shut to them"),
+            (want - got, "never comes to"),
+        ):
+            if cells:
+                self.tally.wrong(at, f"{what}, {len(cells)}: {sorted(cells)[:NAMED]}")
 
     def _ground(self, number: int, one: Built) -> Box:
         """The cells an area or a route takes in."""
@@ -311,6 +359,20 @@ class Check:
 
     def _named(self, facing: str) -> int:
         return FACES[("down", "up", "right", "left").index(facing)]
+
+
+def _flood(
+    start: Cell, crosses: Callable[[Cell, str], bool], stands: Callable[[Cell], bool]
+) -> set[Cell]:
+    todo, been = [start], {start}
+    while todo:
+        cell = todo.pop()
+        for side in walked.STEPS:
+            new = soc_floor_cmp.near(cell, side)
+            if new not in been and stands(new) and crosses(cell, side):
+                been.add(new)
+                todo.append(new)
+    return been
 
 
 def _with(box: Box, cell: Cell) -> Box:

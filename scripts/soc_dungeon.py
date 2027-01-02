@@ -48,12 +48,14 @@ import soc_lampglow
 import soc_languages
 import soc_languages_words as words
 import soc_layout
+import soc_mends
 import soc_monsters
 import soc_moods
 import soc_newlooks
 import soc_newtiles
 import soc_npcs
 import soc_oldids
+import soc_packs
 import soc_poses
 import soc_recolour
 import soc_resist
@@ -67,6 +69,7 @@ import soc_stairs
 import soc_statues
 import soc_tilesets
 import soc_trial
+import soc_water
 import soc_waterbed
 import soc_world
 from PIL import Image
@@ -238,7 +241,7 @@ GBA_DIR: list[
 REVEALS: dict[str, Any] = {}
 REVEALS_FILE = "reveals.json"
 # walkers.json (plugin Walkers.cs): PR map -> its wandering people's object ids -> pace and rest
-# (soc_npcs.walk_pace), and the cells nobody wanders onto
+# (soc_npcs.walk_pace), and the cells nobody wanders onto (on a world its shut ground too)
 WALKERS: dict[str, dict[str, Any]] = {}
 WALKERS_FILE = "walkers.json"
 # drifts.json (plugin Drifts.cs): PR map -> object id -> its pixel path ([frame, x, y] from where an
@@ -558,7 +561,9 @@ def plan(gba_dir: Path, dungeons: tuple[Dungeon, ...] = DUNGEONS) -> Plan:
         if gba_id in maps:
             return
         gba = soc_floor.with_canoe_water(
-            _read(gba_dir / "maps" / f"{gba_name(gba_id)}.json")
+            soc_mends.with_mended_tiles(
+                _read(gba_dir / "maps" / f"{gba_name(gba_id)}.json")
+            )
         )
         image = gba_dir / str(gba.get("tileset", "")).replace(".json", ".png")
         gba["tile0_drawn"] = soc_floor.tile0_drawn(image)
@@ -1576,6 +1581,8 @@ def build_map(
         # sailed with FF1 PR's own ship and airship (Vehicles.cs places them), or crossed by
         # FF1 PR's own canoe (0xC6's river)
         map_layers, sets = soc_world.lay_out(export, gba, map_layers, sets)
+    if soc_world.is_small_world(gba):
+        soc_water.lay(mod, gba, p.spec.name, map_layers["tilemap"])
     for name, part in {
         "entity_default": map_layers["entity_default"],
         **(sets or {}),
@@ -2510,7 +2517,7 @@ def build(
         export, mod, contents, gba_dir, resist=resist
     )
     chests = place_chests(chest_records(the_plan, gba_dir), contents)
-    built.monsters = soc_monsters.add_all(
+    built.monsters, big = soc_monsters.add_all(
         export,
         gba_dir,
         mod,
@@ -2533,6 +2540,19 @@ def build(
         export, gba_dir, mod, the_plan, parties, contents, depth_shops
     )
     soc_build.add_rows(mod, export, "monster_party", parties.rows)
+    soc_packs.write_stands(mod, big, parties.header, parties.rows)
+    for m in soc_encounters.AT_THE_EDGE:
+        group = soc_monsters.group_name(m)
+        body = soc_monsters.picture_of(group, "C00")
+        soc_packs.write_edge(
+            mod,
+            parties.header,
+            parties.rows,
+            built.monsters[m],
+            group,
+            body,
+            soc_monsters.BOSS_CANVAS[0],
+        )
     add_airship_scene(export, mod, the_plan)
     soc_fiends.plan_scenes(the_plan, gba_dir, LOCK_SET)
     for g, p in the_plan.maps.items():
@@ -3165,7 +3185,7 @@ def route_warp(
 ) -> dict[str, Any] | None:
     """A warp trigger on 0x99 (events 0x2493-0x2495: warp effect, wait, fade, a load_map on the
     floor chosen by the route flags) as FF1 PR's own warp tile, its arrival picked by the route
-    flag the plugin rolls (ROUTE_FLAGS, as the doors were); C53. None for other triggers."""
+    flag the plugin rolls (ROUTE_FLAGS, as the doors were). None for other triggers."""
     if gba["id"] != DANCE_MAP or not soc_npcs.only_warps(event):
         return None
     dests = {
@@ -3253,7 +3273,7 @@ def start_up_npcs(gba: dict[str, Any]) -> list[dict[str, Any]]:
             if slot in slots and state < len(soc_event_kinds.STATE_FACING):
                 slots[slot]["facing"] = state  # 0x99's fourth area: a facing
             elif slot in slots and state in SPIN_STATES:
-                slots[slot]["spin"] = SPIN_STATES[state]  # C95
+                slots[slot]["spin"] = SPIN_STATES[state]  # it turns on the spot
     return out
 
 
@@ -4025,7 +4045,12 @@ def add_things(
         if t.kind == soc_npcs.OBJ_NPC and t.speed:
             floor = WALKERS.setdefault(
                 str(p.spec.map_id),
-                {"npcs": {}, "closed": soc_npcs.closed_cells(p.gba)},
+                {"npcs": {}, "closed": soc_npcs.closed_cells(p.gba)}
+                | (
+                    {"shut": soc_npcs.shut_cells(p.gba)}
+                    if soc_world.is_world_floor(p.gba)
+                    else {}
+                ),
             )
             floor["npcs"][str(next_id)] = soc_npcs.walk_pace(t.speed)
         obj = soc_npcs.place(tpl, t.x, t.y, next_id, values, f"Soc{t.script}")

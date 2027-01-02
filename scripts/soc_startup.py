@@ -184,7 +184,7 @@ class BuiltMap:
                 yield "person", t.cell
         elif kind in (BLOCK, PERSON, *STEPPED_ON) and event is not None:
             yield "event", event, t.cell
-        elif kind == BLOCK:
+        elif kind == BLOCK and t.values.get("collision"):  # else only a picture
             yield "barred", t.cell
 
     def run(self, told: dict[int, int]) -> tuple[set[Stand], dict[int, int]]:

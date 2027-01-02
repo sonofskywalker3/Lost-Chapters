@@ -5,7 +5,7 @@ Dawn of Souls crosses these floors by ship and airship. FF1 PR runs its boarding
 landing code only on a map whose area has ``map_type`` 0 (``MapModel.isAreaTypeWorld``), and builds
 each vehicle's collision from the map's ``attribute`` and ``transportation`` assets. Checked on FF1 PR
 1.2.1.0 with 0x95 laid out this way: the map loads as a
-world, foot collision matches the original, and the ship sails on sea only. What this module gives a
+world, foot collision matches the original, and the ship sails on sea and under bridges. What this module gives a
 small world:
 
 - its own area, of ``map_type`` 0, under the dungeon's place name (so its banner reads as before);
@@ -74,8 +74,11 @@ TERRAIN_ATTRIBUTE = {
 # waded through the sand. Each of these is walked on foot and by nothing else, as 7 is
 # (transportation_group.csv), and none is a landing place (landing_group.csv)
 LAND_ATTRIBUTE = {1: 2, 2: 3, 6: 7, 12: 13, 13: 14, 14: 15, 16: 17, 19: 20}
-# any other walkable class (17: FF1 PR's 18 is sailed by the ship): plain fields; rock where the GBA blocks it
+# any other walkable class: plain fields; rock where the GBA blocks it
 LAND, BLOCKED_LAND = 3, 19
+# A bridge: walked over, and the ship passes under it (ROM 0x08057BE8, the ship's jump table by class: 17 goes
+# on, as sea does). FF1 PR's world has the same by Cornelia: 18 where it is walked, sea under its two ends
+BRIDGE, BRIDGE_ATTRIBUTE = 17, 18
 BLOCKED_ALL = 15  # GBA collision: no edge can be crossed
 # on foot, canoe, airship, ship: Transportation01-04
 TRANSPORTATION_GROUPS = (1, 2, 3, 4)
@@ -95,6 +98,12 @@ STILL_SEA = frozenset(range(201, 205))
 # (Map_10010: at (47,20)-(47,21), the cells where Dawn of Souls' world has its waterfall class too)
 WATERFALL_EFFECT, WATERFALL_CELLS = 205, 2
 EFFECT_LAYER = "UpperObject"
+
+# FF1 PR hides its ship under a bridge with an object too: the whole bridge's picture, 3 x 3 cells, in front of
+# the ship alone (``front`` with ``target_transportation_ids`` 4; Map_10010's entity sets once the king has the
+# bridge rebuilt). Dawn of Souls hides the ship under 0xD3's bridge as well
+DECK_OBJECT, DECK_CELLS = 194, 3
+DECK_FROM = "ev_e_0007.json"
 
 # Dawn of Souls' start-up script of each small world: add_npc of these sprites places the vehicles
 SHIP_SPRITE, AIRSHIP_SPRITE = 164, 172
@@ -122,11 +131,17 @@ def area_id(dungeon_index: int) -> int:
 def attributes(gba: dict[str, Any]) -> list[int]:
     """Each cell's FF1 PR world attribute, row by row."""
     return [
-        TERRAIN_ATTRIBUTE.get(
-            t, BLOCKED_LAND if c == BLOCKED_ALL else LAND_ATTRIBUTE.get(t, LAND)
-        )
+        _attribute(t, c == BLOCKED_ALL)
         for t, c in zip(gba["terrain"], gba["collision"], strict=True)
     ]
+
+
+def _attribute(terrain: int, blocked: bool) -> int:
+    if terrain in TERRAIN_ATTRIBUTE:
+        return TERRAIN_ATTRIBUTE[terrain]
+    if terrain == BRIDGE:
+        return TERRAIN_ATTRIBUTE[SEA] if blocked else BRIDGE_ATTRIBUTE
+    return BLOCKED_LAND if blocked else LAND_ATTRIBUTE.get(terrain, LAND)
 
 
 def transportation_groups(export: Path) -> dict[int, list[int]]:
@@ -256,6 +271,39 @@ def with_waterfalls(
     )
 
 
+def bridge_tops(gba: dict[str, Any]) -> list[tuple[int, int]]:
+    """The top left cell of each bridge: its picture stands a row above and a row below its row of class 17."""
+    w, terrain = gba["width"], gba["terrain"]
+    spans = {(i % w, i // w) for i, t in enumerate(terrain) if t == BRIDGE}
+    lefts = sorted((x, y) for x, y in spans if (x - 1, y) not in spans)
+    if {(x + k, y) for x, y in lefts for k in range(DECK_CELLS)} != spans:
+        raise ValueError(
+            f"map {gba['id']:02x}: a bridge is not {DECK_CELLS} cells wide"
+        )
+    return [(x, y - 1) for x, y in lefts]
+
+
+def with_bridge_decks(
+    entity: dict[str, Any],
+    gba: dict[str, Any],
+    world: Path,
+    entity_sets: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """The entity asset with FF1 PR's own deck over each bridge, which hides the ship that passes under it."""
+    tops = bridge_tops(gba)
+    if not tops:
+        return entity
+    _, template = soc_effects.objects_of(_read(world / DECK_FROM), DECK_OBJECT)[0]
+    return soc_effects.with_objects(
+        entity,
+        entity_sets,
+        [
+            (template, EFFECT_LAYER, x * TILE_PX, (y + DECK_CELLS) * TILE_PX)
+            for x, y in tops
+        ],
+    )
+
+
 def lay_out(
     export: Path,
     gba: dict[str, Any],
@@ -264,12 +312,11 @@ def lay_out(
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """A small world's map assets laid out as a world: (layers, entity sets)."""
     world = export / WORLD_GROUP / WORLD_RES
+    entity = with_waterfalls(renamed(layers["entity_default"]), gba, world, entity_sets)
     out = {
         **layers,
         "collision": open_blocked(renamed(layers["collision"]), gba),
-        "entity_default": with_waterfalls(
-            renamed(layers["entity_default"]), gba, world, entity_sets
-        ),
+        "entity_default": with_bridge_decks(entity, gba, world, entity_sets),
         ATTRIBUTE: attribute_asset(_read(world / "attribute.json"), gba),
         TRANSPORTATION: transportation_asset(
             _read(world / "transportation.json"),

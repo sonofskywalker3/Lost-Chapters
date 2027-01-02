@@ -31,6 +31,8 @@ FACING = ("up", "right", "down", "left")  # FF1 PR's numbers
 # seen in the ROM frame by frame, and in none of its commands: the "!" stays 26 frames, and the statue is
 # there, flickering, for 20 frames of the light
 BALLOON_STAYS, LIGHT_COVERS = 26, 20
+# FF1 PR's own names for a walker's pictures
+FACING_CLIPS = {"up": "WalkB", "right": "WalkR", "down": "Default", "left": "WalkL"}
 SHAKE_SOUND = 102  # FF1 PR's
 WARP_EFFECT_KIND, BALLOON = 11, "balloon"
 OBJECTS = "mapobject.csv"
@@ -44,11 +46,11 @@ def add_still(steps: list[Step], frames: int) -> None:
     steps.append((STILL, frames))
 
 
-def rom_steps(commands: list[Row]) -> list[Step]:
-    """What the ROM's scene does between its two maps."""
+def rom_steps(commands: list[Row], looks: str) -> list[Step]:
+    """What the ROM's scene does between its two maps; ``looks``: which way the witness faces as it starts."""
     first, last = (k for k, c in enumerate(commands) if c["op"] == "load_map")
     steps: list[Step] = []
-    hop = False
+    hop: str | None = None  # which way the witness faces in it: a hop turns nobody
     for c in commands[first + 1 : last]:
         op, given = c["op"], c.get("bytes") or []
         if op == "show_leader":
@@ -58,14 +60,16 @@ def rom_steps(commands: list[Row]) -> list[Step]:
         elif op == "fade":
             steps.append(_rom_fade(c))
         elif op == soc_fiends.HOP and given[0] == WITNESS:
-            hop = True
+            hop = looks
         elif op == "set_repeat":
             steps.append(("shake", c["count"], hop))
-            hop = False
+            hop = None
         elif op == "move_npc" and c["npc"] == WITNESS:
-            steps.append(("walk", c["direction"], c["tiles"]))
+            looks = c["direction"]
+            steps.append(("walk", looks, c["tiles"]))
         elif op == kinds.POSE_FRAME and c["npc"] == WITNESS:
-            steps.append(("look", kinds.pose_facing(c)))
+            looks = kinds.pose_facing(c) or "no way"
+            steps.append(("look", looks))
         elif op == kinds.POSE_STATE and given[0] == STATUE:
             steps.append(("statue", given[1]))
         elif op == kinds.BALLOON_OP:
@@ -152,8 +156,8 @@ class _Built:
 
     def _tremor(self, acts: dict[str, list[Row]]) -> None:
         """Its sounds and the hop; whatever else is done meanwhile is a step of its own."""
-        hop = _is_hop(acts.get("witness", []))
-        if hop:
+        hop = _hop(acts.get("witness", []))
+        if hop is not None:
             del acts["witness"]
         times, other = 0, []
         for who, body in acts.items():
@@ -179,12 +183,14 @@ class _Built:
         self.since = None
 
 
-def _is_hop(body: list[Row]) -> bool:
-    """Two cells up and down again, then only a turn back to where the walker looked."""
+def _hop(body: list[Row]) -> str | None:
+    """Two cells up and down again in the picture of one facing, then a turn to that facing, which is told."""
     acts = [_act("witness", m) for m in body]
-    return acts[:2] == [("walk", "up", 2), ("walk", "down", 2)] and all(
-        a[0] == "look" for a in acts[2:]
-    )
+    if acts[:2] != [("walk", "up", 2), ("walk", "down", 2)] or len(acts) != 3:
+        return None
+    what, way = acts[2][:2]
+    pictures = {(m["operands"].get("sValues") or [""])[0] for m in body[:2]}
+    return way if what == "look" and pictures == {FACING_CLIPS.get(way)} else None
 
 
 def _is_light(body: list[Row], cell: tuple[int, int]) -> bool:
@@ -327,7 +333,8 @@ def fiend_faults(rom: RomTables, mod: ModTables) -> Iterator[Fault]:
         who = people(rom, sets, number)
         npc = rom.maps[number]["npcs"][STATUE]
         built = _Built(scene, who, (npc["x"], npc["y"]))
-        if said := parting(rom_steps(commands), built.run()):
+        looks = kinds.STATE_FACING[rom.maps[number]["npcs"][WITNESS]["facing"]]
+        if said := parting(rom_steps(commands, looks), built.run()):
             yield name, said
         if not flickers(mod, sets, who):
             yield name, "the statue's sprite does not flicker every other frame"

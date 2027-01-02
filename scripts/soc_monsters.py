@@ -10,8 +10,8 @@ are the PR's species (``FAMILY_SPECIES``) as the ``species_group`` holding exact
 (a new group where the game has none; no family: group 0).
 
 Art: the monster's own sprite from the player's ROM (``scripts/legacy/ff1 extract --all``), served
-by Magicite as a new image (the PR's FF1 monster images are the GBA's size: 32x32 and 48x48), with an
-empty shadow picture (the sprite carries its own). AI: a PR battle script (``Act``: abilities and their odds, as the base monsters'
+by Magicite as a new image (the PR's FF1 monster images are the GBA's size: 32x32 and 48x48), and its
+shadow as the second picture the PR has for every monster, which the game draws see-through. AI: a PR battle script (``Act``: abilities and their odds, as the base monsters'
 scripts are) built from the GBA's odds of casting from its spell list and using a skill.
 """
 
@@ -26,12 +26,14 @@ from pathlib import Path
 from typing import Any
 
 import soc_content
+import soc_hand
 import soc_ids
 import soc_inputs
 import soc_names
+import soc_packs
 import soc_resist
 import soc_thumbnails
-from PIL import Image
+from PIL import Image, ImageChops
 from soc_build import MASTER_DIR, ModWriter, add_rows, add_text
 
 log = logging.getLogger("soc_monsters")
@@ -435,10 +437,14 @@ def ai_script(name: str, acts: list[int], rates: list[float]) -> dict[str, Any]:
     }
 
 
-def no_shadow(size: tuple[int, int]) -> Image.Image:
-    """An empty shadow picture: the ROM's sprites carry their own shadow under their feet, and the
-    bestiary would show a second one behind the body."""
-    return Image.new("RGBA", size, (0, 0, 0, 0))
+BOSS_CANVAS = (112, 120)
+# the one colour of all 58 shadow pictures of FF1 PR (1.2.1.0). It is solid there: the game makes it see-through as it
+# draws it, in battle (the material LastShadowMatrial) and on the bestiary's page (LibraryInfoController)
+SHADOW_COLOUR = (24, 24, 24, 255)
+CLEAR = (0, 0, 0, 0)
+# the ROM's one picture that is cut off at its left, where the screen begins (soc_encounters.AT_THE_EDGE): the
+# Phantom Train. As it dies FF1 PR shakes it a column to the right, and the ground would show beside it
+CUT_OFF = frozenset({0x8F})
 
 
 def body(g: dict[str, Any]) -> str:
@@ -481,20 +487,28 @@ def add_all(
     mod: ModWriter,
     contents: soc_content.Contents,
     resist: soc_resist.Resist,
-) -> dict[int, int]:
-    """Every new monster: rows, art, AI. Returns GBA monster id -> PR monster id."""
+) -> tuple[dict[int, int], list[soc_packs.Boss]]:
+    """Every new monster: rows, art, AI. Returns GBA monster id -> PR monster id, and the big bosses' pictures."""
     import soc_abilities
 
     game = load(export, gba_dir)
     soc_abilities.add_all(game, export, mod)
     ids: dict[int, int] = {}
+    games = {int(r["id"]): r for r in game.rows}
     rows, assets, scripts, text = [], [], [], {}
+    drawn: list[soc_packs.Shown] = []
+    hands: dict[int, soc_hand.Row] = {}
+    bosses: list[soc_packs.Boss] = []
     for g in game.gba[FIRST_NEW:]:
         pr_id = soc_ids.own("monster", g["id"])
         script_id = soc_ids.own("monster_ai_script", g["id"])
         ids[g["id"]] = pr_id
         script_name = f"sc_ai_soc_{g['id']:03d}"
+        sprite, bare = gba_dir / g["sprite"], gba_dir / body(g)
         row = monster_row(game, g, pr_id, contents, script_id, resist)
+        shown, shadow, down = pictures(g["id"], sprite, bare)
+        row.update(soc_hand.cursor(g["id"], shown, down, games))
+        hands[g["id"]] = row
         rows.append([row[h] for h in game.header])
         scripts.append([str(script_id), script_name])
         acts, rates = act_table(game, g)
@@ -507,11 +521,17 @@ def add_all(
         group = group_name(g["id"])
         asset_id = soc_ids.own("monster_asset", g["id"])
         assets.append([str(asset_id), group, "c00", "0", "0", "0", "0"])
-        add_image(mod, gba_dir / g["sprite"], group)
-        soc_thumbnails.add(mod, gba_dir / body(g), group, "c00", g["id"])
+        drawn.append(add_image(mod, group, shown, shadow))
+        whole = Image.open(sprite).convert("RGBA")
+        if whole.size == BOSS_CANVAS:
+            bosses.append(boss(pr_id, g["id"], row, drawn[-1], whole, shown, shadow))
+        soc_thumbnails.add(mod, bare, group, "c00", g["id"])
         text[name_key(g["id"])] = g["own_name"]
+    soc_packs.write_pictures(mod, drawn)
+    mod.extra_files[soc_hand.TURNED_FILE] = json.dumps(soc_hand.turned(hands, ids))
     copies, copy_rows, copy_scripts = add_copies(game, mod, contents, resist)
     rows += copy_rows
+    soc_packs.write_groups(mod, game.header, rows)
     scripts += copy_scripts
     # a copy's defeats count for its base monster's bestiary entry (plugin Battles.cs)
     mod.extra_files[COPIES_FILE] = json.dumps(
@@ -531,7 +551,7 @@ def add_all(
     for name, other in sorted(game.stand_ins.items()):
         log.info("stand-in: %s -> %s", name, other)
     log.info("added %d monsters", len(rows))
-    return ids
+    return ids, bosses
 
 
 # Base monsters Soul of Chaos fields (the dragon trial's four, Dragon Zombie, Vampire, Astos, the
@@ -615,16 +635,103 @@ def add_copies(
     return ids, rows, scripts
 
 
-def add_image(mod: ModWriter, sprite: Path, group: str) -> None:
-    """The ROM's sprite as the PR image ``{GROUP}_C00``, with ``{GROUP}_Shadow``."""
-    img = Image.open(sprite).convert("RGBA")
+def hangs(img: Image.Image) -> bool:
+    """Does the ROM's picture of a boss begin at the very top? Then the boss hangs there, and stays."""
+    drawn = img.getchannel("A").getbbox()
+    return drawn is not None and drawn[1] == 0
+
+
+def boss(
+    pr_id: int,
+    monster: int,
+    row: soc_hand.Row,
+    told: soc_packs.Shown,
+    whole: Image.Image,
+    shown: Image.Image,
+    shadow: Image.Image,
+) -> soc_packs.Boss:
+    """What the plugin is told of a big boss. ``whole``: the ROM's picture; ``shown``, ``shadow``: the build's two."""
+    low = max(box[3] for p in (shown, shadow) if (box := p.getchannel("A").getbbox()))
+    return soc_packs.Boss(
+        monster=pr_id,
+        shown=told,
+        hangs=hangs(whole),
+        front=monster in soc_hand.AT_THE_FRONT,
+        free=shown.height - low,
+        hand=(int(row[soc_hand.X]), int(row[soc_hand.Y])),
+    )
+
+
+def lowered_by(img: Image.Image, bare: Image.Image) -> int:
+    """How many rows a boss is lowered in its picture, until its feet are where FF1 PR's own largest bosses have theirs,
+    or its shadow where they have theirs. FF1 PR puts the picture's bottom edge on the ground; the ROM leaves up
+    to 40 empty rows there. One that hangs from the picture's top edge stays, and so does one that is no boss."""
+    drawn, feet = img.getchannel("A").getbbox(), bare.getchannel("A").getbbox()
+    if img.size != BOSS_CANVAS or drawn is None or feet is None or hangs(img):
+        return 0
+    down = min(img.height - drawn[3], img.height - soc_packs.UNDER_THE_FEET - feet[3])
+    return max(0, down)
+
+
+def stood(img: Image.Image, down: int) -> Image.Image:
+    """The picture with what is drawn in it so many rows lower."""
+    if not down:
+        return img
+    lowered = Image.new("RGBA", img.size, CLEAR)
+    lowered.paste(img, (0, down))
+    return lowered
+
+
+def shadow_of(img: Image.Image, bare: Image.Image) -> Image.Image:
+    """What the ROM's picture has beside the monster (``bare``): its shadow, in FF1 PR's colour for one."""
+    shadow = Image.new("RGBA", img.size, CLEAR)
+    only = ImageChops.subtract(img.getchannel("A"), bare.getchannel("A"))
+    shadow.paste(SHADOW_COLOUR, (0, 0), only)
+    return shadow
+
+
+def past_the_edge(img: Image.Image) -> Image.Image:
+    """The picture with its first column once more at its left, for the shake, and an empty one at its right, so that
+    its middle, which FF1 PR places everything by, stays where it is."""
+    wider = Image.new("RGBA", (img.width + 2, img.height), CLEAR)
+    wider.paste(img.crop((0, 0, 1, img.height)), (0, 0))
+    wider.paste(img, (1, 0))
+    return wider
+
+
+def pictures(
+    monster: int, sprite: Path, bare: Path
+) -> tuple[Image.Image, Image.Image, int]:
+    """The monster and its shadow as the PR has them, in two pictures of one size, and how many rows lower than in the
+    ROM's. ``sprite``: the ROM's picture, which has both; ``bare``: the same without the shadow."""
+    img, seen = (Image.open(p).convert("RGBA") for p in (sprite, bare))
+    down = lowered_by(img, seen)
+    shown, shadow = stood(seen, down), stood(shadow_of(img, seen), down)
+    if monster in CUT_OFF:
+        shown, shadow = past_the_edge(shown), past_the_edge(shadow)
+    return shown, shadow, down
+
+
+def picture_of(group: str, suffix: str) -> str:
     up = group.upper()
-    folder = f"{IMAGE_RES}/{up}"
-    for suffix, picture in (("C00", img), ("Shadow", no_shadow(img.size))):
-        asset = f"{folder}/{up}_{suffix}"
-        mod.put_bytes(group, asset, ".png", _png(picture), f"{up}_{suffix}")
+    return f"{IMAGE_RES}/{up}/{up}_{suffix}"
+
+
+def add_image(
+    mod: ModWriter, group: str, shown: Image.Image, shadow: Image.Image
+) -> soc_packs.Shown:
+    """The PR images ``{GROUP}_C00`` and ``{GROUP}_Shadow``."""
+    up = group.upper()
+    said: list[str] = []
+    for suffix, picture in (("C00", shown), ("Shadow", shadow)):
+        asset, png = picture_of(group, suffix), _png(picture)
+        mod.put_bytes(group, asset, ".png", png, f"{up}_{suffix}")
+        said += [asset, soc_packs.sha256(png)]
         data = SPRITEDATA.format(w=picture.width, h=picture.height)
         mod.put(group, asset, ".spritedata", data, None)
+    return soc_packs.Shown(
+        group, *said, soc_packs.empty_picture(mod, shadow.size, SPRITEDATA)
+    )
 
 
 def _png(img: Image.Image) -> bytes:

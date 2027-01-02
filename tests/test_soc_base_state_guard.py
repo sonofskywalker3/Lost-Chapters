@@ -4,7 +4,7 @@ Every flag or variable the plugin writes goes through ``ModStorage.Set``, which 
 own bits (``Core/BaseState.cs``: scenario 0-49 and 901-927, treasure 0-255, 500-520, 757, 761, 764,
 variables 0-2 and 4-6). The only code that may write those is ``ModStorage.RepairBase``: it puts back
 the player's own values in a save an older build changed, and only ``Migration.cs`` (the flag
-layout before 2026-11-30) and ``Vehicles.cs`` (a small-world stay saved before S4) call it.
+layout before 2026-11-30) and ``Vehicles.cs`` (a small-world stay saved by a build before 2026-12-01) call it.
 A data-driven index cannot be read from the source, so the scan checks the route and the refusal
 is checked at run time.
 """

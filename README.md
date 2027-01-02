@@ -13,7 +13,7 @@ The first pack is **Soul of Chaos** for FINAL FANTASY. It is a beta.
 
 | Pack | Game | Taken from | Version |
 | --- | --- | --- | --- |
-| Soul of Chaos | FINAL FANTASY (I) | Dawn of Souls, Game Boy Advance | 0.1.5 beta |
+| Soul of Chaos | FINAL FANTASY (I) | Dawn of Souls, Game Boy Advance | 0.1.6 beta |
 
 There is no game content in this download. The installer reads your own copy of the Pixel Remaster
 and your own copy of Dawn of Souls, and builds the pack on your computer from those.
@@ -46,7 +46,8 @@ in the new dungeons or anywhere else:
 
 Three things people may take for faults:
 
-- The new monsters keep their Game Boy Advance drawings, because the Pixel Remaster has none of them.
+- The new monsters keep their Game Boy Advance drawings, because the Pixel Remaster has none of them. If you make a sprite
+  pack, the [pictures guide](docs/soul-of-chaos-pictures.md) lists every picture and how to replace it.
 - A few floors are drawn with Dawn of Souls' own tiles, because the Pixel Remaster has nothing like them.
 - Bosses wait on the map as the blue orb the Pixel Remaster uses, not Dawn of Souls' flame.
 
@@ -74,7 +75,7 @@ The installer asks for your ROM first, and then which of its languages you play 
 all five of its languages, and the game's own language setting decides which one you see. If the game is set to a language
 your ROM doesn't have, the new text is in English, or in Japanese with the Japanese ROM.
 
-The text is the original's own, so the European English is not quite the same as the American. Long speeches go on to the
+The text is the original's own, so the European English is not quite the same as the American. Only three items about MP say what they do with this game's spell charges. Long speeches go on to the
 next text box where Dawn of Souls does it. Some boxes end in the middle of a sentence, because the original's do too.
 
 **The languages other than American English have only had a spot check in the game so far, and no whole dungeon has been
@@ -92,10 +93,10 @@ playable, and a message in the game will tell you so. Either way, please send me
 what worked and what didn't, and it's how I can fix a version of the game I can't run myself. Back up
 your saves first.
 
-One player has played on a Steam copy (game version 1.2.0): through the whole first dungeon, Earthgift Shrine, with
-0.1.1, and on into Hellfire Chasm with 0.1.3. It mostly went well, but two things didn't work as they do on my copy: the
-dungeons weren't places on the map, and a lost battle ended in the game's own game over. 0.1.5 has a fix for each, but I
-couldn't try either one on Steam. Save before you risk a battle you may lose there. That's all I know about Steam so far.
+One player, Yosituna, plays on a Steam copy (game version 1.2.0): through the whole first dungeon, Earthgift Shrine, with
+0.1.1, and on through Hellfire Chasm since. Two things didn't work there as they do on my copy: the dungeons weren't places
+on the map, and a lost battle ended in the game's own game over. 0.1.5 had a fix for each, and Yosituna told me that both
+work on Steam now. That's all I know about Steam so far.
 
 The installer finds a Steam copy too, but asks you to tick a box first, because I have never tested it
 there. It also copies your Steam saves to `%LOCALAPPDATA%\LostChapters\save-backups` before it changes anything.
@@ -107,7 +108,7 @@ This is for the PC version only. It does not work on Switch or any other console
 ## Install
 
 1. **Back up your saves.** See [Saves](#saves).
-2. Download `LostChapters-0.1.5.zip` (about 71 MB) from
+2. Download `LostChapters-0.1.6.zip` (about 71 MB) from
    [Releases](https://github.com/sonofskywalker3/Lost-Chapters/releases) and unpack it into a folder of its own.
 3. Close the game and start `LostChapters.exe`. Windows will probably warn you: see
    [The Windows warning](#the-windows-warning).
@@ -141,7 +142,7 @@ Windows may show a blue box saying it protected your PC from an unknown publishe
 have the file I published, open PowerShell in the folder with the zip and run
 
 ```
-Get-FileHash .\LostChapters-0.1.5.zip
+Get-FileHash .\LostChapters-0.1.6.zip
 ```
 
 It should show the SHA-256 in the notes of [the release](https://github.com/sonofskywalker3/Lost-Chapters/releases) you downloaded.
@@ -269,7 +270,7 @@ off to you in the comments/issues.
 
 All of this was on the Microsoft Store version, 1.2.1.0, and nearly all of it in English, with the USA ROM. The packs
 built from the European and the Japanese ROM were compared with those ROMs file by file, but only spot-checked in the
-game. On Steam, one player has played through the first dungeon and into the second, on 0.1.1 and 0.1.3. Not tested at all: Steam Deck, Linux.
+game. On Steam, one player has played through the first dungeon and on in the second, on versions up to 0.1.5. Not tested at all: Steam Deck, Linux.
 
 Known problems are listed in the notes of each [release](https://github.com/sonofskywalker3/Lost-Chapters/releases).
 
@@ -313,7 +314,11 @@ Lost Chapters gets better every time someone tries it and tells me what went wro
 - **Yosituna**: tried the first beta on Steam, found the freeze at the Lich statue in the entrance of Earthgift
   Shrine, and sent the log that led me straight to the fix in 0.1.1. Then played the whole shrine and found that
   Optimize ignored the new gear and that the bestiary skipped number 129, both fixed in 0.1.3. And then found
-  the missing scenes, the entrance doors and the two problems on Steam that 0.1.5 has fixes for.
+  the missing scenes, the entrance doors and the two problems on Steam that 0.1.5 fixed. And then wrote down
+  most of what 0.1.6 mends: the Angel's Ring, the rivers and the map of Hellfire Chasm's small overworlds, the bridge, the
+  name plates, Rubicante's height, the sudden cut after a lost battle and what the Faerie Tonic says.
+- **gvdn**: reported the man who wandered out to sea in Hellfire Chasm, and spotted the first of the map tiles I corrected
+  there.
 
 ## Credits
 

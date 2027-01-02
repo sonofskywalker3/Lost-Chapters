@@ -179,7 +179,13 @@ def copy_scripts(target: Path) -> set[str]:
 def python(*args: object) -> None:
     """Runs in an environment of its own with the versions of uv.lock and PyInstaller."""
     command = ["uv", "run", "--isolated", "--no-dev", "--with", PYINSTALLER, "python"]
-    env = {**os.environ, "PYTHONHASHSEED": "1", "SOURCE_DATE_EPOCH": "315532800"}
+    uv, system = shutil.which("uv"), Path(os.environ["SYSTEMROOT"]) / "System32"
+    if uv is None:
+        raise SystemExit("uv was not found")
+    # PyInstaller takes Microsoft's runtime from the first folder of PATH that has it: Windows' own, no other program's
+    path = os.pathsep.join(map(str, (system, system.parent, Path(uv).parent)))
+    fixed = {"PATH": path, "PYTHONHASHSEED": "1", "SOURCE_DATE_EPOCH": "315532800"}
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PATH"} | fixed
     subprocess.run([*command, *map(str, args)], cwd=ROOT, check=True, env=env)
 
 

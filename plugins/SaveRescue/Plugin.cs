@@ -23,7 +23,7 @@ namespace SaveRescue;
 /// alone, so a file changes only when the player saves over it. (The upload of the slots in memory,
 /// <c>CloudSaveClient</c>, belongs to the touch version's title screen.)
 /// </remarks>
-[BepInPlugin(Guid, "Save Rescue", "0.1.5")]
+[BepInPlugin(Guid, "Save Rescue", "0.1.6")]
 public class Plugin : BasePlugin
 {
     public const string Guid = "sonofskywalker3.ffpr.saverescue";

@@ -7,17 +7,16 @@ bottom left corner of its kind's canvas, so each new weapon gets the ROM's four 
 
 The hit is a particle effect of FF1 PR's: the one its own weapon with the same hit number in the ROM has;
 for the numbers only new weapons have, FF1 PR's effect of that size and colour (``NEW_HITS``). One has the
-size but not the colour: it gets an effect row of its own, and the plugin (Hits.cs) hands out a copy of FF1
-PR's effect in the original's colours (``RECOLOURED``, hits.json).
+size but not the colour: it gets an effect row of its own, in the original's colours (``soc_hits.py``).
 """
 
 from __future__ import annotations
 
 import io
-import json
 from pathlib import Path
 from typing import Any
 
+import soc_hits
 import soc_ids
 import soc_inputs
 from PIL import Image
@@ -47,8 +46,6 @@ HELD_AS = {
     "Viking Axe": "Battle Axe",
     "Sage's Staff": "Staff",
 }
-EFFECT_TABLE = "battle_effect_asset"
-RED_HIT = str(soc_ids.first(EFFECT_TABLE))
 # hits only new weapons have -> battle_effect_asset, by the ROM's shape and colours (0x081BEC80)
 NEW_HITS = {
     0x23: "101",  # Ultima Weapon: the Mythril Sword's own colours
@@ -59,25 +56,8 @@ NEW_HITS = {
     0x28: "107",  # Braveheart: the broadswords' shape in lemon yellow
     0x29: "106",  # Deathbringer: the broadswords' shape in grey
     0x2A: "100",  # Enhancer: the rapiers' shape in yellow
-    0x2B: RED_HIT,  # Assassin Dagger: the Coral Sword's small one, in red (RECOLOURED)
+    0x2B: soc_hits.RED_HIT,  # Assassin Dagger: the Coral Sword's small one, in red
     0x2C: "100",  # Orichalcum: small and yellow
-}
-# new battle_effect_asset row -> the row it copies, and the colours the copy's materials take. FF1 PR draws a
-# slash as a grey picture between two colours: like its own ones, the edge has the first of the ROM's five
-# colours for that hit (0x081BEC80: ff0800 ff5a00 ffac41 ffcd94 ffffff) and the middle the fourth; the
-# grains around it the second.
-FILE = "hits.json"
-RECOLOURED: dict[str, tuple[str, dict[str, dict[str, tuple[int, int, int]]]]] = {
-    RED_HIT: (
-        "97",
-        {
-            "EF_FF1_HitSlashSPurple00": {
-                "_GradientBlackColor": (0xFF, 0x08, 0x00),
-                "_GradientWhiteColor": (0xFF, 0xCD, 0x94),
-            },
-            "EF_FF1_HitSlashSPurple01": {"_GradientWhiteColor": (0xFF, 0x5A, 0x00)},
-        },
-    ),
 }
 Pair = tuple[dict[str, Any], dict[str, str]]
 
@@ -148,12 +128,4 @@ class WeaponLooks:
     def write(self, mod: ModWriter, export: Path) -> None:
         if self.added:
             mod.add_table_rows(export, TABLE, self.added)
-        _, rows = read_rows(export / MASTER_DIR / f"{EFFECT_TABLE}.csv")
-        effects = {r[0]: r for r in rows}
-        mod.add_table_rows(
-            export,
-            EFFECT_TABLE,
-            [[new, *effects[base][1:]] for new, (base, _) in RECOLOURED.items()],
-        )
-        colours = {new: materials for new, (_, materials) in RECOLOURED.items()}
-        mod.extra_files[FILE] = json.dumps(colours, indent=1)
+        soc_hits.write(mod, export)

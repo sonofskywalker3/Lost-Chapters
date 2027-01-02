@@ -17,17 +17,20 @@ PACKAGING = ROOT / "installer" / "packaging"
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "installer"), str(PACKAGING)]
 
 import check_package
+import games
 import package as package_script
 import script_list
 from lost_chapters import (
     VERSION,
     building,
     changes,
+    finding,
     main,
     operations,
     preflight,
     removing,
     state,
+    window,
     words,
 )
 from lost_chapters.console import switched_off
@@ -41,6 +44,8 @@ from lost_chapters.packs import (
     LOADER_NEEDED,
     MAGICITE_DONOR,
     SOUL_OF_CHAOS,
+    STEAM,
+    STORE,
     SWITCH,
     USA,
 )
@@ -528,6 +533,95 @@ def test_another_mod_keeps_the_loader(world: World) -> None:
     assert not (world.root / MOD).exists()
 
 
+OTHER_MODS = {
+    "BepInEx/plugins/Memoria/Memoria.dll": b"plugin",
+    "BepInEx/plugins/Memoria/data/table.csv": b"its data",
+    "BepInEx/plugins/Loose.dll": b"plugin",
+    "BepInEx/patchers/Patcher.dll": b"patcher",
+    "BepInEx/config/memoria.cfg": b"settings",
+    "BepInEx/config/BepInEx.cfg": b"[Logging.Console]\nEnabled = true\n",
+    f"{MODS}/Sprites/keys/Export.json": b"{}",
+    f"{MODS}/Sprites/monster.csv": b"id,of the sprite pack",
+    f"{DATA}/StreamingAssets/aa/other.bundle": b"put over the game's",
+    "readme of a mod.txt": b"text",
+}
+
+
+@pytest.mark.parametrize("loader_first", [True, False])
+def test_other_mods_files_are_as_they_were_after_every_step(
+    world: World, loader_first: bool
+) -> None:
+    """``loader_first``: the other mods, and the loader with them, were there before ours."""
+    if not loader_first:
+        world.install()
+    for name, content in {
+        **OTHER_MODS,
+        **(LOADER_FILES if loader_first else {}),
+    }.items():
+        world.write(name, content)
+    ours = {n for p in world.game().parts() for n in world.game().record(p)["files"]}
+    theirs = {n: d for n, d in world.tree().items() if d is not None and n not in ours}
+    assert set(OTHER_MODS) <= set(theirs)
+
+    def now() -> dict[str, bytes | None]:
+        return {n: d for n, d in world.tree().items() if n in theirs}
+
+    world.install(mod_saves=True)
+    assert now() == theirs
+    world.commit("two")
+    world.files = {"a.json": b"changed", "new.json": b"3"}
+    world.install()
+    assert world.read(f"{MOD}/new.json") and now() == theirs
+    removing.remove(world.game(), SOUL_OF_CHAOS)
+    assert now() == theirs
+    removing.remove_everything(world.game(), rescue_too=True, mod_saves_too=True)
+    assert world.read(SWITCH) == LOADER_FILES[SWITCH]  # the others need it
+    assert now() == theirs
+    if loader_first:
+        left = {n: d for n, d in world.tree(own=True).items() if d is not None}
+        assert left == theirs
+
+
+@pytest.mark.parametrize("step", ["update", "remove"])
+def test_a_file_of_ours_that_another_mod_changed_is_kept_aside_and_named(
+    world: World, step: str
+) -> None:
+    world.install()
+    world.write(f"{MOD}/a.json", b"of the sprite pack")
+    world.write(PLUGIN, b"another build of it")
+    if step == "update":
+        world.commit("two")
+        done = world.install()
+        assert (world.read(f"{MOD}/a.json"), world.read(PLUGIN)) == (
+            b"1",
+            b"SoulOfChaos.dll",
+        )
+    else:
+        done = removing.remove(world.game(), SOUL_OF_CHAOS)
+        assert world.read(f"{MOD}/a.json") is world.read(PLUGIN) is None
+    kept = {p.name: p.read_bytes() for p in done.kept}
+    assert kept == {
+        "a.json": b"of the sprite pack",
+        "SoulOfChaos.dll": b"another build of it",
+    }
+
+
+@pytest.mark.parametrize("step", ["first install", "update", "remove"])
+def test_a_file_in_the_place_of_our_folder_is_kept_aside(
+    world: World, step: str
+) -> None:
+    if step != "first install":
+        world.install()
+        shutil.rmtree(world.root / MOD)
+    world.write(MOD, b"of somebody else")
+    done = (
+        removing.remove(world.game(), SOUL_OF_CHAOS)
+        if step == "remove"
+        else world.install()
+    )
+    assert [p.read_bytes() for p in done.kept] == [b"of somebody else"]
+
+
 def test_a_patcher_keeps_the_loader(world: World) -> None:
     world.install()
     world.write("BepInEx/patchers/deep/Other.dll", b"x")
@@ -748,6 +842,68 @@ def test_only_the_languages_of_the_chosen_rom_are_offered(
     assert (w.offered(), w.language.get()) == (EUROPE.languages, "fr")
 
 
+def steam_library(top: Path, game: Path) -> Path:
+    """A Steam library that holds a copy of the game in ``game``."""
+    spec = next(s for s in games.SPECS if s.id == "ff1")
+    apps = top / "steamapps"
+    shutil.copytree(game, apps / "common" / "FF1")
+    (apps / "common/FF1/MicrosoftGame.Config").unlink()
+    note = f'"AppState" {{ "installdir" "FF1" "buildid" "{top.name}" }}'
+    (apps / f"appmanifest_{spec.appid}.acf").write_text(note, encoding="utf-8")
+    return top
+
+
+def test_every_copy_is_found_and_none_is_chosen_for_the_player(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "XboxGames"
+    shutil.copytree(world.root, store / FF1.title / "Content")
+    libraries = [steam_library(tmp_path / n, world.root) for n in ("one", "two")]
+    monkeypatch.setattr(games, "steam_libraries", lambda: libraries)
+    monkeypatch.setattr(games, "store_folders", lambda: [store])
+    found = finding.find_games(world.res.copies)
+    assert [(g.copy, g.root.parts[-4 if g.copy == STEAM else -3]) for g in found] == [
+        (STEAM, "one"),
+        (STEAM, "two"),
+        (STORE, "XboxGames"),
+    ]
+
+    picked, notes = [], []
+    w = object.__new__(window.Window)
+    w.session = SimpleNamespace(res=world.res, game=None)
+    w.game_note, w.status, w.bar, w.game_list = Value(), Value(), {}, {}
+    w.pick = picked.append
+    w.note_game = lambda text, _colour: notes.append(text)
+
+    def start(_name: str, work: Callable, after: Callable) -> None:
+        work(operations.Run())
+        after(SimpleNamespace(text=""))
+
+    w.start = start
+    for given, here, chosen in (
+        (None, libraries, None),  # three copies: the player says which
+        (found[1].root, libraries, found[1].root),
+        (None, [], found[2].root),  # only the Store's
+    ):
+        w.games = []
+        picked.clear()
+        monkeypatch.setattr(games, "steam_libraries", lambda here=here: here)
+        w.look_for_games(given)
+        assert [g.root for g in picked] == ([chosen] if chosen else [])
+    assert notes == [words.several(3)]
+
+
+def test_the_copy_to_be_changed_is_named_with_its_version_and_folder(
+    world: World,
+) -> None:
+    game = world.game()
+    alone, among = words.target(game, 1), words.target(game, 2)
+    assert all(
+        str(game.root) in t and "test" in t and STORE in t for t in (alone, among)
+    )
+    assert "2 copies" in among and "copies" not in alone
+
+
 def test_a_long_list_of_moved_files_names_ten_and_the_folder(tmp_path: Path) -> None:
     kept = [tmp_path / "kept" / "now" / f"mod/{n:03}.txt" for n in range(300)]
     note = words.kept_note(kept)
@@ -939,6 +1095,30 @@ def test_the_mod_saves_built_is_the_one_that_tells_the_player(
         package_script.mod_saves(tmp_path, tmp_path, tmp_path)
     notices = (package_script.NOTICES / "README.txt").read_text("utf-8")
     assert f"Mod Saves {package_script.MOD_SAVES_VERSION} (" in notices
+
+
+@pytest.mark.parametrize("name", ["PATH", "Path"])
+def test_the_packager_looks_for_dlls_in_windows_own_folders_and_uvs_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Another program's folder on PATH once put its own MSVCP140.dll into the package."""
+    windows, uv = tmp_path / "Windows", tmp_path / "uv" / "uv.exe"
+    ran: list[dict[str, str]] = []
+    before = {"SYSTEMROOT": str(windows), name: str(tmp_path / "other"), "KEPT": "1"}
+    monkeypatch.setattr(
+        package_script, "os", SimpleNamespace(environ=before, pathsep=";")
+    )
+    monkeypatch.setattr(package_script.shutil, "which", lambda _: str(uv))
+    monkeypatch.setattr(
+        package_script.subprocess, "run", lambda *_, env, **__: ran.append(env)
+    )
+    package_script.python("-m", "PyInstaller")
+    (env,) = ran
+    paths = [v for k, v in env.items() if k.upper() == "PATH"]
+    assert [p.split(";") for p in paths] == [
+        [str(windows / "System32"), str(windows), str(uv.parent)]
+    ]
+    assert env["KEPT"] == "1"
 
 
 def test_the_package_needs_its_notices(package: Path) -> None:

@@ -23,10 +23,13 @@ import soc_fieldsprites
 import soc_fiends
 import soc_inputs
 import soc_monsters
+import soc_packs
 import soc_see_map
 import soc_sky
 import soc_spins
 import soc_statues
+import soc_water
+import soc_world
 from soc_modwriter import (
     KEYS_FILE,
     KEYS_FOLDER,
@@ -56,6 +59,7 @@ PLUGIN_FILES = (
     "clouds.json",
     "deals.json",
     "drifts.json",
+    "hands.json",
     "hits.json",
     "ids.json",
     "items.json",
@@ -70,7 +74,7 @@ PLUGIN_FILES = (
 )
 ANIM_INFO = "anim_info"
 PACKAGE = "package"
-MONSTER_PICTURES = 2  # the monster and its (empty) shadow
+MONSTER_PICTURES = 2  # the monster and its shadow
 CLEAR_PICTURES = 1
 # table -> the column that names something the mod must hold: a script's file, a sprite's group
 SCRIPT_TABLES = ("script", "map_script", "monster_ai_script")
@@ -103,6 +107,8 @@ def kind_of(path: Path) -> str:
         return "key lists"
     if group == soc_sky.FAR_GROUP:
         return _picture_kind("skies", path.suffix)
+    if group == soc_water.GROUP:
+        return _picture_kind("waters", path.suffix)
     if group == soc_statues.FLAME_NAME:
         return "FF4's flame"
     if group.startswith(MAP):
@@ -117,6 +123,7 @@ def kind_of(path: Path) -> str:
         soc_monsters.AI_GROUP: "monster AI scripts",
         "backgrounds": "battle backgrounds",
         "clouds": "cloud pictures",
+        soc_packs.FOLDER: "files for other mods' pictures",
         "master": "tables",
         **dict.fromkeys((g for g, _ in soc_inputs.TEXT_GROUPS), "text files"),
     }
@@ -211,9 +218,12 @@ def wanted(
         "battle backgrounds": len(soc_backgrounds.RECOLOURS),
         "skies: pictures": skies,
         "skies: picture places": skies,
+        "waters: pictures": len(soc_world.SMALL_WORLDS),
+        "waters: picture places": len(soc_world.SMALL_WORLDS),
         "cloud pictures": skies * soc_sky.PICTURES,
         "plugin files": len(PLUGIN_FILES),
-        "text files": len(TEXT_LANGUAGES) * len(soc_inputs.text_groups(export)),
+        # the lines, and the speakers' names (soc_speakers.py)
+        "text files": 2 * len(TEXT_LANGUAGES) * len(soc_inputs.text_groups(export)),
     }
 
 

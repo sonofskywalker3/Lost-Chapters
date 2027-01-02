@@ -14,6 +14,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import soc_speakers
+
 MASTER_ASSETS = "Assets/GameAssets/Serial/Data/Master"
 MASTER_DIR = Path("master") / MASTER_ASSETS
 # not "keys", the name Magicite looks for: the plugin hands these lists over (plugins/SoulOfChaos/Core/PluginKeys.cs)
@@ -29,6 +31,7 @@ log = logging.getLogger(__name__)
 FAULTS_SHOWN = 5  # in the message of a build that failed its checks
 TAB = chr(9)
 NEWLINE = chr(10)
+ENGLISH = "en"
 
 
 def rename(source: Path, target: Path) -> None:
@@ -202,16 +205,24 @@ class ModWriter:
             if self.languages:
                 rendered = self.languages.render(lines)
                 others = rendered[self.languages.source]
+            first = self.languages.source if self.languages else ENGLISH
+            spoken = soc_speakers.named(others, first)
             for lang in TEXT_LANGUAGES:
-                these = rendered.get(lang, others)
-                body = "".join(f"{k}{TAB}{v}{NEWLINE}" for k, v in these.items())
-                self.put(
-                    group,
-                    f"Assets/GameAssets/Serial/Data/{folder}/system_{lang}",
-                    ".txt",
-                    body,
-                    f"system_{lang}",
+                said_in = lang if lang in rendered else first
+                these, names = soc_speakers.apart(
+                    rendered.get(lang, others), spoken, said_in
                 )
+                files = {f"system_{lang}": these}
+                if spoken:
+                    files[f"{soc_speakers.STEM}_{lang}"] = names
+                for name, rows in files.items():
+                    self.put(
+                        group,
+                        f"Assets/GameAssets/Serial/Data/{folder}/{name}",
+                        ".txt",
+                        "".join(f"{k}{TAB}{v}{NEWLINE}" for k, v in rows.items()),
+                        name,
+                    )
         for group, keys in self.keys.items():
             d = self.out / group / KEYS_FOLDER
             d.mkdir(parents=True, exist_ok=True)

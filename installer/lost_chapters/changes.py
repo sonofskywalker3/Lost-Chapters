@@ -214,12 +214,14 @@ class Change:
         if built is None:
             return known
         keep = self._players_files(part, name) if known else [""]
-        there = self.game.path(name).is_dir()
+        there = self.game.path(name).exists()
         hashes = self.put_folder(name, built, keep if there else [])
         return {n: {"before": None, "after": h} for n, h in hashes.items()}
 
     def _players_files(self, part: str, folder: str) -> list[str]:
-        """Files in our folder that are not as we wrote them, relative to it."""
+        """Files in our folder that are not as we wrote them, relative to it; "" for a file in its place."""
+        if self.game.path(folder).is_file():
+            return [""]
         damage = self.game.damage(part)
         names = [*damage.get("changed", []), *damage.get("added", [])]
         return [

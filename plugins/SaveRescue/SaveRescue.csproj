@@ -10,7 +10,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>SaveRescue</AssemblyName>
     <RootNamespace>SaveRescue</RootNamespace>
-    <Version>0.1.5</Version>
+    <Version>0.1.6</Version>
     <GameDir Condition="'$(GameDir)' == ''">E:\XboxGames\FINAL FANTASY\Content</GameDir>
     <BepInExCore>$(GameDir)\BepInEx\core</BepInExCore>
     <InteropDir>$(GameDir)\BepInEx\interop</InteropDir>
